@@ -67,6 +67,7 @@ dump.rdb
 .cursor/
 .opencode/node_modules/
 .gstack/
+.worktrees/
 
 # ------------------------------
 # GSD
