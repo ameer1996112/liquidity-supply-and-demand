@@ -26,9 +26,8 @@ TradingView does not expose a persistent storage API from Pine. Persistence ther
 
 ## Verification
 
-A static regression test will assert that:
+A one-time normalized comparison during implementation will verify that the restored release matches the supplied rollback baseline apart from the palette-contract comment. A permanent static regression test will assert that:
 
-- the release file matches the supplied rollback baseline apart from the palette-contract comment;
 - all seven color inputs retain their exact variable names, titles, group, order, and defaults;
 - no chart-theme palette toggle or replacement color inputs are introduced.
 
