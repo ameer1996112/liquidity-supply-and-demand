@@ -6,13 +6,13 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "SND_RD_5M_V3_RELEASE.pine"
 
 EXPECTED_PALETTE = [
-    'demandColor = input.color( color.new(color.teal, 72), "Demand", group = "Colors")',
-    'supplyColor = input.color( color.new(color.red, 76), "Supply", group = "Colors")',
+    'demandColor = input.color( color.new(color.rgb(63, 125, 115), 72), "Demand", group = "Colors")',
+    'supplyColor = input.color( color.new(color.rgb(168, 95, 84), 76), "Supply", group = "Colors")',
     'tappedColor = input.color( color.new(color.gray, 82), "Tapped", group = "Colors")',
     'invalidatedColor = input.color( color.new(color.black, 88), "Invalidated", group = "Colors")',
-    'liquidityPendingColor = input.color( color.new(color.orange, 18), "Liquidity pending", group = "Colors")',
-    'liquiditySweptColor = input.color( color.new(color.teal, 18), "Liquidity swept", group = "Colors")',
-    'liquiditySecondaryColor = input.color( color.new(color.gray, 55), "Liquidity own extreme", group = "Colors")',
+    'liquidityPendingColor = input.color( color.new(color.rgb(65, 109, 120), 18), "Liquidity pending", group = "Colors")',
+    'liquiditySweptColor = input.color( color.new(color.rgb(65, 109, 120), 55), "Liquidity swept", group = "Colors")',
+    'liquiditySecondaryColor = input.color( color.new(color.rgb(65, 109, 120), 72), "Liquidity own extreme", group = "Colors")',
 ]
 
 
