@@ -1675,9 +1675,17 @@ zoneCloseInvalidBeforeEntry(RawZone zone) =>
 zoneWickInvalidThroughDistal(RawZone zone) =>
     zone.demand ? low < zone.bottom : high > zone.top
 
+sameBarSweepPrecedesEngagementByGeometry(RawZone zone) =>
+    bool sameBarLifecycle = not na(zone.liquiditySweptBar) and not na(zone.stateBar) and zone.liquiditySweptBar == zone.stateBar and bar_index == zone.stateBar
+    bool liquidityKnown = not na(zone.liquidityExtreme)
+    bool demandOrderProven = zone.demand and open >= zone.liquidityExtreme and zone.liquidityExtreme > zone.top
+    bool supplyOrderProven = not zone.demand and open <= zone.liquidityExtreme and zone.liquidityExtreme < zone.bottom
+    sameBarLifecycle and liquidityKnown and (demandOrderProven or supplyOrderProven)
+
 setupHasAmbiguousLifecycleOrder(RawZone zone) =>
     bool ownBreakAndSweepAmbiguous = not na(zone.liquidityTakenBar) and not na(zone.liquiditySweptBar) and zone.liquidityTakenBar >= zone.liquiditySweptBar
-    bool sweepAndEngagementAmbiguous = not na(zone.liquiditySweptBar) and not na(zone.stateBar) and zone.liquiditySweptBar >= zone.stateBar
+    bool sameBarSweepOrdered = sameBarSweepPrecedesEngagementByGeometry(zone)
+    bool sweepAndEngagementAmbiguous = not na(zone.liquiditySweptBar) and not na(zone.stateBar) and (zone.liquiditySweptBar > zone.stateBar or zone.liquiditySweptBar == zone.stateBar and not sameBarSweepOrdered)
     ownBreakAndSweepAmbiguous or sweepAndEngagementAmbiguous
 
 updateSetupState(RawZone zone, array<RawZone> allZones) =>

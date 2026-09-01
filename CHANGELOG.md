@@ -1,4 +1,13 @@
 # Changelog
+## [1.1.0.0] - 2026-09-01
+
+### Added
+- **SND RD 5M V3 Release**: Added the production TradingView release script and static palette contract coverage.
+
+### Fixed
+- **Chart-native palette**: Restored the intended neutral release palette while preserving chart-default foreground colors.
+- **Same-bar sweep entries**: Allow a liquidity sweep and first zone engagement on the same candle when price geometry proves the sweep occurred first; ambiguous ordering remains fail-closed.
+
 ## [1.0.1.0] - 2026-03-26
 
 ### Added
