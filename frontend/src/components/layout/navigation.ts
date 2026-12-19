@@ -13,11 +13,13 @@ type NavGroup = {
   items: NavItem[];
 };
 
+export const DASHBOARD_ITEM = { label: 'Dashboard', icon: LayoutDashboard, path: '/' } as const;
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'overview',
     label: 'Overview',
-    items: [{ label: 'Dashboard', icon: LayoutDashboard, path: '/' }],
+    items: [DASHBOARD_ITEM],
   },
   {
     id: 'trading',

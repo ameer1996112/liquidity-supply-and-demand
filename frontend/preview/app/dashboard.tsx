@@ -1,113 +1,132 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { ChevronDown, X } from 'lucide-react';
 import { SignalTable } from '@/components/dashboard/SignalTable';
+import { decisionLabels, formatDecisionPrice, type SignalDecision } from '@/components/dashboard/signalDecision';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import type { TradingSignal } from '@/types/trading';
-import { syntheticExamples } from './fixtures';
+import { sessionDate, syntheticExamples } from './fixtures';
 import { PreviewChrome } from './chrome';
 
-const signals = syntheticExamples.map(({ signal }) => signal);
+const dateLabel = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+}).format(new Date(sessionDate));
 
 export function SyntheticDashboard() {
-  const [selected, setSelected] = useState<TradingSignal | null>(null);
-  const rowFocus = useRef<HTMLElement | null>(null);
-  const evidence = syntheticExamples.find(({ signal }) => signal.id === selected?.id)?.evidence;
+  const [selected, setSelected] = useState<SignalDecision | null>(null);
+  const rowFocus = useRef<HTMLButtonElement | null>(null);
+  const inspect = useCallback((signal: SignalDecision, trigger: HTMLButtonElement) => {
+    rowFocus.current = trigger;
+    setSelected(signal);
+  }, []);
 
   return (
     <PreviewChrome>
-      <div className='flex flex-col gap-3 p-3'>
-        <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[var(--to-border)] bg-[var(--to-surface)] px-4 py-2.5 font-mono text-xs'>
-          <p className='text-[var(--to-text-secondary)]'>Synthetic EUR/USD · 5-minute</p>
-          <p className='text-[var(--to-text-dim)]'>15 January 2025 UTC</p>
-        </div>
-        <UnavailablePanel title='Accounts' message='Account data unavailable in this preview.' />
-        <UnavailablePanel title='Trade Permissions' message='Trading controls unavailable in this preview.' />
-        <UnavailablePanel title='Open Positions' message='Position data unavailable in this preview.' />
-        <div className='flex min-h-[320px] min-w-0 flex-col gap-3 xl:flex-row'>
-          <section className='glow-card flex min-h-[280px] min-w-0 flex-1 flex-col overflow-hidden' aria-labelledby='latest-signals'>
-            <div className='to-panel-header'>
-              <div className='flex items-center gap-2'>
-                <h2 id='latest-signals' className='panel-label'>Latest Signals</h2>
-                <span className='rounded-full border border-[var(--to-border)] bg-[var(--to-surface-raised)] px-2 py-0.5 font-mono text-[9px] tabular-nums text-[var(--to-text-dim)]'>
-                  {signals.length}
-                </span>
-              </div>
-              <span className='font-mono text-xs text-[var(--to-text-secondary)]'>Synthetic</span>
+      <div className='flex min-w-0 flex-col gap-3'>
+        <section className='glow-card' aria-labelledby='latest-signals'>
+          <div className='to-panel-header flex-wrap gap-2'>
+            <div className='flex items-center gap-2'>
+              <h2 id='latest-signals' className='panel-label'>Latest Signals</h2>
+              <span className='rounded-full border border-[var(--to-border)] bg-[var(--to-surface-raised)] px-2 py-0.5 font-mono text-[11px] tabular-nums'>
+                {syntheticExamples.length}
+              </span>
             </div>
-            <div className='flex min-h-0 flex-1 flex-col p-1.5'>
-              <SignalTable
-                signals={signals}
-                timeDisplay='utc'
-                onSelectSignal={(signal) => {
-                  rowFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                  setSelected(signal);
-                }}
-              />
-            </div>
-          </section>
-          <aside className='w-full shrink-0 xl:w-[260px] 2xl:w-[300px]'>
-            <UnavailablePanel title='Live Log' message='Live log unavailable in this preview.' />
-          </aside>
-        </div>
+            <time dateTime={sessionDate} className='font-mono text-[11px] text-[var(--to-text-secondary)]'>{dateLabel} · UTC</time>
+          </div>
+          <div className='px-2 sm:px-3'>
+            <SignalTable view='decisions' signals={syntheticExamples} onSelectSignal={inspect} />
+          </div>
+          <p className='px-3 py-3 text-xs text-[var(--to-text-secondary)]'>
+            Select a signal to open the <strong className='font-medium text-[var(--to-text-primary)]'>Signal Inspector</strong>.
+          </p>
+        </section>
+        <EvidenceLimits />
       </div>
 
       <Sheet open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
         <SheetContent
-          className='w-full overflow-y-auto border-border bg-background p-5 sm:max-w-xl'
+          className='w-full gap-0 overflow-y-auto border-border bg-background p-0 sm:max-w-md'
+          aria-modal='true'
           showCloseButton={false}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             rowFocus.current?.focus();
           }}
         >
-          <div className='flex items-start justify-between gap-3'>
-            <div>
-              <SheetTitle>EUR/USD Signal Inspector</SheetTitle>
-              <SheetDescription>Synthetic evidence · 5-minute</SheetDescription>
-            </div>
-            <SheetClose
-              aria-label='Close signal inspector'
-              className='inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground'
-            >
-              <X aria-hidden='true' className='h-4 w-4' />
-            </SheetClose>
-          </div>
-          <div className='space-y-3 rounded-md border border-border bg-card p-4'>
-            <p className='break-all font-mono text-xs text-muted-foreground'>{selected?.id}</p>
-            <h3 className='font-semibold'>
-              {evidence?.outcome === 'filled' ? 'Simulated fill' : evidence?.outcome === 'rejected' ? 'Rejected' : 'Evidence unavailable'}
-            </h3>
-            {evidence && <p className='text-sm text-muted-foreground'>{evidence.reason}</p>}
-            <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm'>
-              <dt className='text-muted-foreground'>Signal time</dt>
-              <dd>{selected?.created_at}</dd>
-              <dt className='text-muted-foreground'>Fill</dt>
-              <dd>
-                {evidence?.outcome === 'filled' ? (
-                  <span className='font-mono'>
-                    {evidence.fill.price.toFixed(5)} · {evidence.fill.id}<br />{evidence.fill.at}
-                  </span>
-                ) : evidence?.outcome === 'rejected' ? 'No simulated fill' : 'Unavailable'}
-              </dd>
-              <dt className='text-muted-foreground'>AI evidence</dt>
-              <dd>Unavailable</dd>
-            </dl>
-          </div>
+          {selected && <DecisionInspector signal={selected} />}
         </SheetContent>
       </Sheet>
     </PreviewChrome>
   );
 }
 
-function UnavailablePanel({ title, message }: { title: string; message: string }) {
+function DecisionInspector({ signal }: { signal: SignalDecision }) {
   return (
-    <section className='glow-card overflow-hidden'>
-      <div className='to-panel-header'>
-        <h2 className='panel-label'>{title}</h2>
+    <>
+      <div className='sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 bg-background p-4 sm:p-5'>
+        <div>
+          <SheetTitle>{signal.symbol} Signal Inspector</SheetTitle>
+          <SheetDescription className='mt-1 text-xs text-[var(--to-text-secondary)]'>
+            Synthetic · 5-minute · {dateLabel} UTC
+          </SheetDescription>
+        </div>
+        <SheetClose
+          aria-label='Close signal inspector'
+          className='inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border bg-card text-[var(--to-text-secondary)] hover:text-foreground'
+        >
+          <X aria-hidden='true' className='h-4 w-4' />
+        </SheetClose>
       </div>
-      <p className='px-4 py-4 text-center font-mono text-[11px] text-[var(--to-text-dim)]'>{message}</p>
-    </section>
+      <div className='glow-card mx-4 mb-4 shrink-0 space-y-3 p-4 sm:mx-5 sm:mb-5'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='font-semibold text-[var(--to-text-primary)]'>{decisionLabels[signal.outcome]}</h3>
+          <span className='font-mono text-xs font-semibold uppercase text-[var(--to-text-secondary)]'>{signal.side}</span>
+        </div>
+        {signal.reason && <p className='text-sm leading-relaxed text-[var(--to-text-secondary)]'>{signal.reason}</p>}
+        <dl className='decision-details'>
+          <dt>Signal ID</dt>
+          <dd>{signal.id}</dd>
+          <dt>Signal time</dt>
+          <dd><time dateTime={signal.created_at}>{signal.created_at.slice(11, 19)} UTC</time></dd>
+          {signal.outcome === 'filled' ? (
+            <>
+              <dt>Fill price</dt>
+              <dd>{formatDecisionPrice(signal)}</dd>
+              <dt>Fill ID</dt>
+              <dd>{signal.fill.id}</dd>
+              <dt>Fill time</dt>
+              <dd><time dateTime={signal.fill.at}>{signal.fill.at.slice(11, 19)} UTC</time></dd>
+            </>
+          ) : (
+            <>
+              <dt>Fill</dt>
+              <dd>{signal.outcome === 'unavailable' ? 'Unavailable' : 'No simulated fill'}</dd>
+            </>
+          )}
+          <dt>Position</dt>
+          <dd>Unavailable</dd>
+          <dt>Risk</dt>
+          <dd>Unavailable</dd>
+          <dt>AI evidence</dt>
+          <dd>Unavailable</dd>
+        </dl>
+      </div>
+    </>
+  );
+}
+
+function EvidenceLimits() {
+  return (
+    <details className='glow-card group'>
+      <summary className='flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-xs text-[var(--to-text-secondary)]'>
+        <span className='flex-1'>Chart, positions and performance unavailable</span>
+        <span className='font-medium text-[var(--to-text-primary)]'>Why?</span>
+        <ChevronDown className='h-4 w-4 group-open:rotate-180' aria-hidden='true' />
+      </summary>
+      <div className='space-y-2 border-t border-[var(--to-border)] px-4 py-3 text-sm leading-relaxed text-[var(--to-text-secondary)]'>
+        <p>The examples include signal decisions only. Strategy details, position snapshots, risk limits and five-minute candles are unavailable.</p>
+        <p>Initial balance and current equity are unavailable. There are no exits, costs or equity history to establish realized or unrealized P&amp;L, maximum drawdown, completed trades, win rate or profit factor.</p>
+      </div>
+    </details>
   );
 }

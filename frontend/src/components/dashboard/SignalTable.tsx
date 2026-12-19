@@ -10,6 +10,7 @@ import {
   Wifi,
   AlertTriangle,
   ShieldAlert,
+  ChevronRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { TradingSignal, SignalStatus } from '@/types/trading';
@@ -20,6 +21,7 @@ import { TableEmptyState } from '@/components/shared/TableStates';
 import { PnLText } from '@/components/ui/typography';
 import { SetupScoreBadge } from '@/components/shared/SetupScoreBadge';
 import { calculateJournalRisk, formatJournalRisk, formatJournalRiskTitle } from '@/components/journal/riskFormat';
+import { decisionLabels, formatDecisionPrice, formatSignalPrice, type SignalDecision } from './signalDecision';
 
 // =============================================================================
 // TYPES
@@ -36,16 +38,11 @@ type SortField =
   | 'setup_score'
   | 'score';
 type SortDir = 'asc' | 'desc';
-type FilterTab = 'all' | 'open' | 'closed' | 'rejected' | 'filtered';
+type FilterTab = 'all' | 'open' | 'closed' | 'rejected' | 'filtered' | 'filled';
 
-interface SignalTableProps {
-  signals: TradingSignal[];
+interface TradingFilters {
   councilMap?: Record<string, CouncilSummary>;
   brokerMap?: Record<string, ActivePosition>;
-  onSelectSignal?: (signal: TradingSignal) => void;
-  timeDisplay?: 'relative' | 'utc';
-  maxRows?: number;
-  className?: string;
   accountFilter?: string;
   onAccountFilterChange?: (name: string | undefined) => void;
   accountNames?: string[];
@@ -55,6 +52,15 @@ interface SignalTableProps {
   strategyOptions?: Array<{ value: string; label: string }>;
   strategySignalCounts?: Record<string, number>;
 }
+
+type SignalTableProps = { maxRows?: number; className?: string } & (
+  | (TradingFilters & { view?: 'trading'; signals: TradingSignal[]; onSelectSignal?: (signal: TradingSignal) => void })
+  | {
+      view: 'decisions';
+      signals: readonly SignalDecision[];
+      onSelectSignal: (signal: SignalDecision, trigger: HTMLButtonElement) => void;
+    }
+);
 
 // =============================================================================
 // HELPERS — pure functions, defined at module level
@@ -95,6 +101,13 @@ function isRejectedStatus(status: string): boolean {
 function isFilteredStatus(status: string): boolean {
   const s = String(status).toLowerCase();
   return s === 'filtered' || s === 'symbol_blacklisted';
+}
+
+function tradingGroup(signal: TradingSignal): FilterTab | undefined {
+  if (isOpenStatus(signal.status)) return 'open';
+  if (isClosedStatus(signal.status)) return 'closed';
+  if (isRejectedStatus(signal.status)) return 'rejected';
+  if (isFilteredStatus(signal.status)) return 'filtered';
 }
 
 function isTerminalStatus(status: string): boolean {
@@ -211,6 +224,7 @@ function SortHeader({ field, label, align = 'left', sortField, sortDir, onSort }
   return (
     <button
       type='button'
+      aria-label={sortField === field ? `${label}, sorted ${sortDir === 'asc' ? 'ascending' : 'descending'}` : label}
       className={cn(
         'inline-flex w-full items-center gap-1 text-[10px] font-semibold uppercase text-[var(--to-text-dim)]',
         align === 'right' && 'justify-end',
@@ -271,17 +285,6 @@ function SideBadge({ side }: { side: string }) {
   );
 }
 
-function formatSignalPrice(symbol: string, value?: number | null): string {
-  if (value == null) return '—';
-  const normalized = symbol.toUpperCase();
-  const decimals = normalized.includes('JPY')
-    ? 3
-    : normalized.includes('XAU') || normalized.includes('GOLD') || normalized.includes('BTC')
-      ? 2
-      : 5;
-  return Number(value).toFixed(decimals);
-}
-
 const SIGNAL_GRID_STYLE = {
   gridTemplateColumns:
     '64px minmax(150px,1.2fr) 64px minmax(92px,0.8fr) minmax(92px,0.8fr) minmax(92px,0.8fr) 96px 96px 76px 56px 126px',
@@ -336,7 +339,6 @@ interface SignalBlotterRowProps {
   broker?: ActivePosition;
   council?: CouncilSummary;
   onSelect?: (signal: TradingSignal) => void;
-  timeDisplay: 'relative' | 'utc';
 }
 
 function PriceCell({
@@ -362,7 +364,7 @@ function PriceCell({
   );
 }
 
-function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: SignalBlotterRowProps) {
+function SignalBlotterRow({ signal, broker, council, onSelect }: SignalBlotterRowProps) {
   const entry = signal.entry ?? signal.price;
   const sl = signal.sl ?? signal.stop_loss;
   const tp = signal.tp ?? signal.take_profit;
@@ -370,6 +372,11 @@ function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: Si
   const livePnl = broker?.live_pnl;
   const dbPnl = getPnl(signal);
   const shouldShowLivePnl = isOpenStatus(signal.status) && !hasRealizedClose(signal) && livePnl != null;
+  const scope = signal.account_name ?? signal.id;
+  const realized = signal.closed_at || signal.exit_price != null || isClosedStatus(signal.status);
+  const pnlDetails = shouldShowLivePnl
+    ? `Broker snapshot · ${broker?.account_name ?? scope} · ${broker?.is_stale ? 'stale' : 'current'} unrealized P&L · USD`
+    : `Signal record · ${scope} · ${signal.created_at} to ${signal.closed_at ?? 'unknown end'} · gross USD P&L · ${realized ? 'realized' : 'realization unavailable'}`;
   const score = signal.score ?? signal.ai_confidence;
   const scoreColor =
     score == null
@@ -398,9 +405,9 @@ function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: Si
     >
       <span
         className='inline-flex w-fit items-center rounded border border-[var(--to-border)]/45 bg-black/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--to-text-secondary)]'
-        title={timeDisplay === 'utc' ? signal.created_at : new Date(signal.created_at).toLocaleString()}
+        title={new Date(signal.created_at).toLocaleString()}
       >
-        {timeDisplay === 'utc' ? `${signal.created_at.slice(11, 16)} UTC` : relativeTime(signal.created_at)}
+        {relativeTime(signal.created_at)}
       </span>
 
       <div className='flex min-w-0 flex-col gap-0.5'>
@@ -408,12 +415,12 @@ function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: Si
           {signal.symbol}
         </span>
         <div className='flex min-w-0 items-center gap-1.5 text-[9px] text-[var(--to-text-dim)]'>
-          {(signal as any).account_name && (
+          {signal.account_name && (
             <span className='truncate'>
-              {(signal as any).account_name}
+              {signal.account_name}
             </span>
           )}
-          {(signal as any).account_name && getSignalStrategyBadge(signal) && (
+          {signal.account_name && getSignalStrategyBadge(signal) && (
             <span className='text-[var(--to-border)]'>/</span>
           )}
           {getSignalStrategyBadge(signal) && (
@@ -438,7 +445,8 @@ function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: Si
         <PriceCell symbol={signal.symbol} value={tp} tone='long' />
       </div>
 
-      <div className='flex justify-end'>
+      <div className='flex justify-end' title={pnlDetails}>
+        {(shouldShowLivePnl || dbPnl != null) && <span className='sr-only'>{pnlDetails} </span>}
         {shouldShowLivePnl ? (
           <span
             className={cn(
@@ -447,7 +455,6 @@ function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: Si
                 ? 'bg-[var(--to-long)]/8 text-[var(--to-long)]'
                 : 'bg-[var(--to-short)]/8 text-[var(--to-short)]',
             )}
-            title='Live broker P&L'
           >
             <span
               className={cn(
@@ -585,9 +592,55 @@ function CouncilBadge({
   );
 }
 
-// =============================================================================
-// FILTER TABS CONFIG
-// =============================================================================
+// The event view has no account, risk, broker or position columns.
+function DecisionHeader(props: SignalBlotterHeaderProps) {
+  return (
+    <div className='decision-grid decision-heading'>
+      <SortHeader {...props} field='created_at' label='Signal time' />
+      <span>Instrument</span>
+      <SortHeader {...props} field='side' label='Side' />
+      <SortHeader {...props} field='status' label='Decision' />
+      <span>Evidence</span>
+    </div>
+  );
+}
+
+function DecisionRow({ signal, onSelect }: {
+  signal: SignalDecision;
+  onSelect: (signal: SignalDecision, trigger: HTMLButtonElement) => void;
+}) {
+  return (
+    <button
+      type='button'
+      aria-haspopup='dialog'
+      data-signal-id={signal.id}
+      className={cn('decision-grid decision-row border-l-2 text-left', sideBorderColor(signal.side))}
+      onClick={(event) => onSelect(signal, event.currentTarget)}
+    >
+      <time dateTime={signal.created_at} className='font-mono text-xs tabular-nums text-[var(--to-text-secondary)]'>
+        {signal.created_at.slice(11, 16)} UTC
+      </time>
+      <span className='font-semibold text-[var(--to-text-primary)]'>{signal.symbol}</span>
+      <SideBadge side={signal.side} />
+      <span className={cn(
+        'decision-badge justify-self-start rounded px-2 py-1 font-mono text-[11px] font-semibold uppercase',
+        signal.outcome === 'filled' && 'bg-[var(--to-long)]/10 text-[var(--to-long)]',
+        signal.outcome === 'rejected' && 'bg-[var(--to-short)]/10 text-[var(--to-short)]',
+        (signal.outcome === 'filtered' || signal.outcome === 'unavailable') && 'bg-[var(--to-surface-raised)] text-[var(--to-text-secondary)]',
+      )}>
+        {decisionLabels[signal.outcome]}
+      </span>
+      <span className='decision-evidence text-xs leading-5 text-[var(--to-text-secondary)]'>
+        {signal.outcome === 'filled' ? (
+          <span className='font-mono tabular-nums text-[var(--to-text-primary)]'>
+            {formatDecisionPrice(signal)}
+          </span>
+        ) : signal.reason}
+      </span>
+      <ChevronRight aria-hidden='true' className='h-4 w-4 text-[var(--to-text-secondary)]' />
+    </button>
+  );
+}
 
 const FILTER_TABS: { id: FilterTab; label: string }[] = [
   { id: 'all',      label: 'All' },
@@ -597,27 +650,37 @@ const FILTER_TABS: { id: FilterTab; label: string }[] = [
   { id: 'filtered', label: 'Filtered' },
 ];
 
+const DECISION_TABS: typeof FILTER_TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'filled', label: 'Filled' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'filtered', label: 'Filtered' },
+  { id: 'open', label: 'Open' },
+  { id: 'closed', label: 'Closed' },
+];
+
+function isPositionTab(tab: FilterTab): boolean {
+  return tab === 'open' || tab === 'closed';
+}
+
 // =============================================================================
 // MAIN COMPONENT
 // =============================================================================
 
-export function SignalTable({
-  signals,
-  councilMap = {},
-  brokerMap = {},
-  onSelectSignal,
-  timeDisplay = 'relative',
-  maxRows = 100,
-  className,
-  accountFilter,
-  onAccountFilterChange,
-  accountNames,
-  accountSignalCounts,
-  strategyFilter,
-  onStrategyFilterChange,
-  strategyOptions,
-  strategySignalCounts,
-}: SignalTableProps) {
+export function SignalTable(props: SignalTableProps) {
+  const { view, signals, onSelectSignal, maxRows = 100, className } = props;
+  const {
+    councilMap = {},
+    brokerMap = {},
+    accountFilter,
+    onAccountFilterChange,
+    accountNames,
+    accountSignalCounts,
+    strategyFilter,
+    onStrategyFilterChange,
+    strategyOptions,
+    strategySignalCounts,
+  }: TradingFilters = props.view === 'decisions' ? {} : props;
   const [sortField, setSortField] = useState<SortField>('created_at');
   const [sortDir, setSortDir]     = useState<SortDir>('desc');
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
@@ -634,54 +697,59 @@ export function SignalTable({
     [sortField],
   );
 
-  // Tab counts — single pass
-  const tabCounts = useMemo(() => {
-    const counts: Record<FilterTab, number> = { all: signals.length, open: 0, closed: 0, rejected: 0, filtered: 0 };
-    for (const s of signals) {
-      if      (isOpenStatus(s.status))     counts.open++;
-      else if (isClosedStatus(s.status))   counts.closed++;
-      else if (isRejectedStatus(s.status)) counts.rejected++;
-      else if (isFilteredStatus(s.status)) counts.filtered++;
-    }
-    return counts;
-  }, [signals]);
-
-  const filtered = useMemo(() => {
-    let result = signals;
-    if (activeFilter === 'open')     result = result.filter((s) => isOpenStatus(s.status));
-    else if (activeFilter === 'closed')   result = result.filter((s) => isClosedStatus(s.status));
-    else if (activeFilter === 'rejected') result = result.filter((s) => isRejectedStatus(s.status));
-    else if (activeFilter === 'filtered') result = result.filter((s) => isFilteredStatus(s.status));
-    if (accountFilter) {
-      const normalizedFilter = accountFilter.trim();
-      result = result.filter((s) => {
-        const raw = (s as any).account_name;
-        const normalized = typeof raw === 'string' ? raw.trim() : raw;
-        return normalized === normalizedFilter;
+  const decisions = view === 'decisions';
+  const table = useMemo(() => {
+    function selectRows<T>(
+      source: readonly T[],
+      classify: (row: T) => FilterTab | undefined,
+      sortValue: (row: T, field: SortField) => number | string,
+      matchesScope?: (row: T) => boolean,
+    ) {
+      const counts: Record<FilterTab, number> = { all: source.length, filled: 0, open: 0, closed: 0, rejected: 0, filtered: 0 };
+      const rows: T[] = [];
+      for (const row of source) {
+        const group = classify(row);
+        if (group) counts[group]++;
+        if (activeFilter !== 'all' && group !== activeFilter) continue;
+        if (matchesScope && !matchesScope(row)) continue;
+        if (rows.length < maxRows) rows.push(row);
+      }
+      rows.sort((a, b) => {
+        const va = sortValue(a, sortField);
+        const vb = sortValue(b, sortField);
+        const cmp = va < vb ? -1 : va > vb ? 1 : 0;
+        return sortDir === 'asc' ? cmp : -cmp;
       });
+      return { rows, counts };
     }
-    if (strategyFilter) {
-      const normalizedStrategy = strategyFilter.trim();
-      result = result.filter((s) => getSignalStrategyKey(s) === normalizedStrategy);
-    }
-    return result;
-  }, [signals, activeFilter, accountFilter, strategyFilter]);
 
-  const sorted = useMemo(() => {
-    const slice = filtered.slice(0, maxRows);
-    return [...slice].sort((a, b) => {
-      const va = getSortValue(a, sortField);
-      const vb = getSortValue(b, sortField);
-      const cmp = va < vb ? -1 : va > vb ? 1 : 0;
-      return sortDir === 'asc' ? cmp : -cmp;
-    });
-  }, [filtered, sortField, sortDir, maxRows]);
+    if (view === 'decisions') {
+      const result = selectRows(
+        signals,
+        (row) => row.outcome === 'unavailable' ? undefined : row.outcome,
+        (row, field) => {
+          if (field === 'created_at') return Date.parse(row.created_at);
+          if (field === 'status') return decisionLabels[row.outcome];
+          return field === 'side' ? row.side : row.symbol;
+        },
+      );
+      return { ...result, view, onSelectSignal };
+    }
+
+    const account = accountFilter?.trim();
+    const strategy = strategyFilter?.trim();
+    const result = selectRows(signals, tradingGroup, getSortValue, (row) =>
+      (!accountFilter || row.account_name?.trim() === account) &&
+      (!strategyFilter || getSignalStrategyKey(row) === strategy)
+    );
+    return { ...result, view, onSelectSignal };
+  }, [view, signals, onSelectSignal, activeFilter, accountFilter, strategyFilter, maxRows, sortField, sortDir]);
 
   if (signals.length === 0) {
     return (
       <TableEmptyState
-        title='No signals yet'
-        description='Waiting for the next trading signal from the bot.'
+        title={decisions ? 'No signal examples available' : 'No signals yet'}
+        description={decisions ? 'The local dataset contains no signals.' : 'Waiting for the next trading signal from the bot.'}
       />
     );
   }
@@ -784,11 +852,12 @@ export function SignalTable({
         </div>
       )}
       {/* Filter tabs */}
-      <div className='shrink-0 flex items-center gap-1 px-1 pb-1 flex-wrap'>
-        {FILTER_TABS.map((tab) => (
+      <div role='group' aria-label='Filter signals' className={decisions ? 'decision-filters' : 'shrink-0 flex items-center gap-1 px-1 pb-1 flex-wrap'}>
+        {(decisions ? DECISION_TABS : FILTER_TABS).map((tab) => (
           <button
             key={tab.id}
             type='button'
+            aria-pressed={activeFilter === tab.id}
             onClick={() => setActiveFilter(tab.id)}
             className={cn(
               'inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider transition-colors',
@@ -798,52 +867,59 @@ export function SignalTable({
             )}
           >
             {tab.label}
-            {tabCounts[tab.id] > 0 && (
+            {(decisions ? !isPositionTab(tab.id) : table.counts[tab.id] > 0) && (
               <span
                 className={cn(
                   'rounded-full px-1 py-px text-[8px] tabular-nums',
                   activeFilter === tab.id ? 'bg-[var(--to-accent)]/30' : 'bg-[var(--to-surface-raised)]',
                 )}
               >
-                {tabCounts[tab.id]}
+                {table.counts[tab.id]}
               </span>
             )}
           </button>
         ))}
-        {Object.keys(brokerMap).length > 0 && (
+        {!decisions && Object.keys(brokerMap).length > 0 && (
           <span className='ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[8px] text-[var(--to-long)]/70'>
             <Wifi className='h-2.5 w-2.5' />
-            broker live
+            broker data
           </span>
         )}
       </div>
 
       {/* Scrollable signal blotter */}
-      <div className='flex-1 min-h-0 overflow-auto scrollbar-thin'>
-        {sorted.length === 0 ? (
-          <TableEmptyState
-            title={`No ${activeFilter === 'all' ? '' : activeFilter + ' '}signals`}
-            description='Try a different filter.'
-          />
+      <div className={decisions ? 'decision-results' : 'flex-1 min-h-0 overflow-auto scrollbar-thin'}>
+        {table.rows.length === 0 ? (
+          <div role='status'>
+            {decisions && isPositionTab(activeFilter) ? (
+              <TableEmptyState title='Position data unavailable' description='These examples contain no position snapshots.' />
+            ) : (
+              <TableEmptyState
+                title={`No ${activeFilter === 'all' ? '' : activeFilter + ' '}signals`}
+                description='Try a different filter.'
+              />
+            )}
+          </div>
         ) : (
           <div className={cn(
             'overflow-hidden rounded-md border border-[var(--to-border)]/60 bg-[#090d13]',
-            SIGNAL_TABLE_WIDTH,
+            !decisions && SIGNAL_TABLE_WIDTH,
           )}>
-            <SignalBlotterHeader
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-            />
+            {decisions ? (
+              <DecisionHeader sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+            ) : (
+              <SignalBlotterHeader sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+            )}
             <div>
-              {sorted.map((signal) => (
+              {table.view === 'decisions' ? table.rows.map((signal) => (
+                <DecisionRow key={signal.id} signal={signal} onSelect={table.onSelectSignal} />
+              )) : table.rows.map((signal) => (
                 <SignalBlotterRow
                   key={signal.id}
                   signal={signal}
                   broker={brokerMap[String(signal.id)]}
                   council={councilMap[String(signal.id)]}
-                  onSelect={onSelectSignal}
-                  timeDisplay={timeDisplay}
+                  onSelect={table.onSelectSignal}
                 />
               ))}
             </div>
