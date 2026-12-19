@@ -1,4 +1,4 @@
-"""Synthetic checks for the dashboard's USD-first reporting contract."""
+"""Synthetic checks for the dashboard's P&L and open-position reporting."""
 
 import asyncio
 from collections.abc import Callable
@@ -37,21 +37,34 @@ def history() -> Mock:
 
 
 @pytest.fixture
-def report(monkeypatch: pytest.MonkeyPatch, history: Mock) -> Report:
-    """Run the real summary handler against synthetic query results only."""
-    clock = Mock(wraps=datetime)
-    clock.now.return_value = NOW
-    monkeypatch.setattr(dashboard, "datetime", clock)
-    monkeypatch.setattr(dashboard, "date", Mock(today=lambda: NOW.date()), raising=False)
+def positions() -> Mock:
+    query = Mock()
+    query.in_.return_value = query
+    query.execute.return_value = SimpleNamespace(data=[], count=0)
+    return query
+
+
+@pytest.fixture
+def dashboard_db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     client = Mock()
     monkeypatch.setattr(dashboard, "_get_supabase", lambda: client)
+    return client
+
+
+@pytest.fixture
+def report(monkeypatch: pytest.MonkeyPatch, dashboard_db: Mock, history: Mock, positions: Mock) -> Report:
+    """Run the real summary handler against synthetic query results only."""
+    clock = Mock(wraps=datetime)
+    monkeypatch.setattr(dashboard, "datetime", clock)
 
     def run(
         rows: list[dict] | Exception,
         *,
         accounts: int = 1,
         count: int | None = None,
+        now: datetime = NOW,
     ) -> dashboard.DashboardSummary:
+        clock.now.return_value = now
         profiles = [
             {"id": i, "name": f"Example {i}", "selected_for_trading": True}
             for i in range(1, accounts + 1)
@@ -64,9 +77,7 @@ def report(monkeypatch: pytest.MonkeyPatch, history: Mock) -> Report:
             history.execute.return_value = SimpleNamespace(data=rows, count=len(rows) if count is None else count)
         profile_query = Mock()
         profile_query.execute.return_value = SimpleNamespace(data=profiles)
-        positions = Mock()
-        positions.in_.return_value.execute.return_value = SimpleNamespace(data=[])
-        client.table.return_value.select.side_effect = [profile_query, history, positions]
+        dashboard_db.table.return_value.select.side_effect = [profile_query, history, positions]
         return asyncio.run(dashboard.get_dashboard_summary())
 
     return run
@@ -226,3 +237,90 @@ def test_no_enabled_accounts_returns_no_performance(report: Report) -> None:
     summary = report([], accounts=0)
     assert summary.accounts == []
     assert summary.total_pnl_today is summary.total_pnl_all_time is summary.total_win_rate is None
+    assert summary.total_active_positions is None
+
+
+@pytest.mark.parametrize(
+    "close",
+    ["2025-01-15T12:00:01Z", "2025-01-15T14:00:01+02:00", "2025-01-15T07:00:01-05:00"],
+)
+def test_future_close_enters_both_scopes_only_at_the_close_instant(report: Report, close: str) -> None:
+    row = signal(created_at="2025-01-15T09:00:00Z", closed_at=close, pnl_usd=25)
+    early = report([row])
+    account = early.accounts[0]
+    assert (early.total_pnl_today, early.total_pnl_all_time, early.total_win_rate) == (None, None, None)
+    assert (account.pnl_today, account.pnl_total, account.win_rate) == (None, None, None)
+    assert (early.total_trades_today, early.total_trades_90d) == (0, 0)
+    assert (account.trades_today, account.trades_90d) == (0, 0)
+
+    for seconds in (1, 2):
+        eligible = report([row], now=NOW + timedelta(seconds=seconds))
+        account = eligible.accounts[0]
+        assert (eligible.total_pnl_today, eligible.total_pnl_all_time, eligible.total_win_rate) == (25, 25, 100)
+        assert (account.pnl_today, account.pnl_total, account.win_rate) == (25, 25, 100)
+        assert (eligible.total_trades_today, eligible.total_trades_90d) == (1, 1)
+        assert (account.trades_today, account.trades_90d) == (1, 1)
+
+
+def test_future_rows_do_not_change_known_results_or_supply_missing_evidence(report: Report) -> None:
+    summary = report([
+        signal(pnl_usd=0, pnl=25),
+        signal(closed_at="2025-01-15T12:00:00.000001Z", pnl_usd=25),
+        signal(broker_profile_id=2, created_at=YESTERDAY, closed_at=YESTERDAY, pnl_usd=-5),
+        signal(broker_profile_id=2, closed_at="2025-01-16T00:00:00Z"),
+    ], accounts=2)
+    first, second = summary.accounts
+    assert (first.pnl_today, first.pnl_total, first.win_rate) == (0, 0, 0)
+    assert (second.pnl_today, second.pnl_total, second.win_rate) == (None, -5, 0)
+    assert (summary.total_pnl_today, summary.total_pnl_all_time, summary.total_win_rate) == (0, -5, 0)
+    assert (summary.total_trades_today, summary.total_trades_90d) == (1, 2)
+
+
+def test_failed_position_read_does_not_report_zero_or_hide_pnl(report: Report, positions: Mock) -> None:
+    positions.execute.side_effect = RuntimeError("positions unavailable")
+    summary = report([signal(pnl_usd=0)], accounts=2)
+    assert summary.total_active_positions is None
+    assert all(account.positions_count is None for account in summary.accounts)
+    assert summary.total_pnl_today == summary.total_pnl_all_time == summary.total_win_rate == 0
+
+
+@pytest.mark.parametrize(
+    ("rows", "count"),
+    [
+        (None, 0),
+        ([], None),
+        ([], 1),
+        ([{"broker_profile_id": 1}], 2),
+        ([{}], 1),
+        ([{"broker_profile_id": 99}], 1),
+    ],
+)
+def test_incomplete_position_read_never_establishes_exposure(
+    report: Report, positions: Mock, rows: list[dict] | None, count: int | None,
+) -> None:
+    positions.execute.return_value = SimpleNamespace(data=rows, count=count)
+    summary = report([], accounts=2)
+    assert summary.total_active_positions is None
+    assert all(account.positions_count is None for account in summary.accounts)
+
+
+def test_complete_empty_position_read_supports_zero_even_when_history_fails(report: Report) -> None:
+    summary = report(RuntimeError("history unavailable"), accounts=2)
+    assert summary.total_active_positions == 0
+    assert [account.positions_count for account in summary.accounts] == [0, 0]
+    assert summary.total_pnl_all_time is None
+
+
+def test_complete_positions_are_counted_per_enabled_profile(
+    report: Report, dashboard_db: Mock, positions: Mock,
+) -> None:
+    positions.execute.return_value = SimpleNamespace(
+        data=[{"broker_profile_id": 1}, {"broker_profile_id": 1}, {"broker_profile_id": 2}],
+        count=3,
+    )
+    summary = report([], accounts=3)
+    dashboard_db.table.return_value.select.assert_any_call("broker_profile_id", count="exact")
+    positions.in_.assert_any_call("broker_profile_id", [1, 2, 3])
+    positions.in_.assert_any_call("status", ["active", "ACTIVE", "open", "OPEN"])
+    assert summary.total_active_positions == 3
+    assert [account.positions_count for account in summary.accounts] == [2, 1, 0]

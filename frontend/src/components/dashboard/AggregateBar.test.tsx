@@ -36,6 +36,11 @@ function render(data?: DashboardSummary, isLoading = false) {
   return container;
 }
 
+function metricText(container: HTMLElement, label: string) {
+  const labels = Array.from(container.querySelectorAll('div, span'));
+  return labels.find(node => node.textContent === label)?.nextElementSibling?.textContent;
+}
+
 describe('dashboard summary presentation', () => {
   it('keeps the original PAPER selection distinct from a healthy API connection', () => {
     const container = document.createElement('div');
@@ -85,6 +90,30 @@ describe('dashboard summary presentation', () => {
     expect(render().textContent).not.toMatch(/\$0|0%|0\/0/);
     expect(render(undefined, true).textContent).not.toMatch(/\$0|0%|0\/0/);
     expect(render({ ...summary, total_pnl_all_time: 0 }).textContent).toContain('$0.00');
+  });
+
+  it.each([
+    { count: null, expected: 'Unavailable' },
+    { count: -1, expected: 'Unavailable' },
+    { count: 0.5, expected: 'Unavailable' },
+    { count: 0, expected: '0' },
+    { count: 3, expected: '3' },
+  ])('reports position count $count independently of P&L at both scopes', ({ count, expected }) => {
+    const accounts = [{ ...summary.accounts[0], positions_count: count }];
+    const bar = render({ ...summary, accounts, total_active_positions: count });
+    expect(metricText(bar, 'Open')).toBe(expected);
+    expect(bar.textContent).toContain('-$41.25');
+
+    const strip = document.createElement('div');
+    strip.innerHTML = renderToStaticMarkup(<AccountSummaryStrip accounts={accounts} isLoading={false} />);
+    expect(metricText(strip, 'Positions')).toBe(expected);
+    expect(strip.textContent).toContain('+$12.45');
+  });
+
+  it('shows known exposure without a P&L sample and withholds it while loading', () => {
+    const data = { ...summary, total_active_positions: 2, total_trades_90d: 0 };
+    expect(metricText(render(data), 'Open')).toBe('2');
+    expect(metricText(render(data, true), 'Open')).toBe('…');
   });
 
   it('does not report the empty API summary as a zero return or a zero win rate', () => {

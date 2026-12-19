@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { Radio, Wifi, WifiOff } from 'lucide-react';
 import { dashboardMetrics } from '@/domain/metrics/dashboardMetrics';
 import type { DashboardSummary } from '@/types/trading';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency, formatPercent, formatPositionCount } from '@/lib/formatters';
 
 interface AggregateBarProps {
   summary: DashboardSummary | undefined;
@@ -67,7 +67,7 @@ export function AggregateBar({ summary, isLoading, isConnected }: AggregateBarPr
       <div className='flex items-center gap-4'>
         <AggMetric
           label='Open'
-          value={hasAccounts && Number.isFinite(summary?.total_active_positions) ? String(summary?.total_active_positions) : pending}
+          value={hasAccounts ? formatPositionCount(summary?.total_active_positions) : pending}
         />
         <AggMetric
           label='90d Win Rate'

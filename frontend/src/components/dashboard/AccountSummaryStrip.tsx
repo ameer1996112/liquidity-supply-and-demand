@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { dashboardMetrics } from '@/domain/metrics/dashboardMetrics'
-import { formatCurrency, formatPercent } from '@/lib/formatters'
+import { formatCurrency, formatPercent, formatPositionCount } from '@/lib/formatters'
 import type { AccountSummaryItem } from '@/types/trading'
 
 interface Props {
@@ -146,7 +146,7 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
             Positions
           </div>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>
-            {account.positions_count}
+            {formatPositionCount(account.positions_count)}
           </div>
         </div>
         <div>

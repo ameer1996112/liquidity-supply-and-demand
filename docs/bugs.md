@@ -1,5 +1,9 @@
 # Bugs
 
+- 2026-12-19 | `src/api_dashboard.py` | Signals with a future close could enter P&L, counts and win rates early. Compare the UTC instant to the snapshot before aggregating. `tests/api/test_api_dashboard_summary.py` covers equivalent offsets, the exact close and mixed accounts.
+
+- 2026-12-19 | `src/api_dashboard.py`, `AggregateBar` and `AccountSummaryStrip` | A failed or partial position read could display zero. Return unavailable counts until the scoped result is complete. `tests/api/test_api_dashboard_summary.py` and `frontend/src/components/dashboard/AggregateBar.test.tsx` distinguish unknown, empty and populated results.
+
 - 2026-12-19 | `HealthScoreGauge.tsx` and `ChallengeMetrics.tsx` | Both components replaced the supplied consistency limit with zero. They now pass it through to the existing score helper and metric gauge. `frontend/src/components/prop-firm/consistencyLimit.test.tsx` covers positive, zero and omitted limits.
 
 - 2026-12-19 | `src/api_dashboard.py` | A zero USD result could fall through to a positive legacy amount and count as a win. The summary now prefers any finite reported USD value. Only absent or null USD allows legacy P&L. Empty or incomplete periods return unavailable. `tests/api/test_api_dashboard_summary.py` checks account and aggregate results, including a zero USD row with a conflicting legacy value of 25.
