@@ -23,6 +23,15 @@
 main { scroll-padding-bottom: 4rem; }
 .panel-label { color: var(--to-text-primary); font-size: 0.75rem; }
 
+@media (width < 62rem) {
+  .research-views button { flex: 1; padding-inline: 0.25rem; }
+  .research-views button span { text-wrap: balance; }
+}
+@media (width < 35rem) {
+  .research-views button svg { display: none; }
+  .research-views button span { max-width: 12ch; }
+}
+
 .decision-filters {
   display: flex;
   flex-wrap: wrap;

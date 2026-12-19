@@ -3,6 +3,8 @@ import { Activity } from 'lucide-react';
 import { ShellFrame } from '@/components/layout/ShellFrame';
 import { DASHBOARD_ITEM } from '@/components/layout/navigation';
 import { instrument } from './fixtures';
+import { opening } from './evaluation/account';
+import { money } from './evaluation/format';
 
 const { icon: DashboardIcon, label, path } = DASHBOARD_ITEM;
 
@@ -24,7 +26,7 @@ function WorkspaceStatus() {
   );
 }
 
-export function PreviewChrome({ children }: { children: ReactNode }) {
+export function PreviewChrome({ children, evaluation }: { children: ReactNode; evaluation: boolean }) {
   return (
     <ShellFrame
       sidebar={
@@ -63,8 +65,10 @@ export function PreviewChrome({ children }: { children: ReactNode }) {
               <h1 className='text-base font-bold leading-tight text-[var(--to-text-primary)]'>{label}</h1>
             </div>
             <div className='flex items-center gap-2 font-mono text-sm font-semibold md:border-l md:border-[var(--to-border)] md:pl-3'>
-              {instrument}
-              <span className='rounded border border-[var(--to-border)] bg-[var(--to-surface-raised)] px-1.5 py-0.5 text-xs'>5M</span>
+              {evaluation ? <><span className='text-xs text-[var(--to-text-secondary)]'>Start</span>{money(opening)}</> : instrument}
+              <span className='rounded border border-[var(--to-border)] bg-[var(--to-surface-raised)] px-1.5 py-0.5 text-xs'>
+                {evaluation ? 'USD' : '5M'}
+              </span>
             </div>
           </div>
           <WorkspaceStatus />
