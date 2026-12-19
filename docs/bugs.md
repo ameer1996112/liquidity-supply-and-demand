@@ -1,5 +1,7 @@
 # Bugs
 
+- 2026-12-19 | `frontend/preview/app/fixtures.ts` and `SignalTable.tsx` | The 09:05 rejection appeared under Filtered and the 09:00 fill appeared under Open without a position snapshot. The preview now uses a single decision for each row, count, filter and inspector. `frontend/preview/app/decisions.test.tsx` checks both cases and prevents fill details leaking into a rejection. The production status mapping has separate regression coverage.
+
 - 2026-09-01 | `scripts/pinescript/SND_RD_5M_V3_RELEASE.pine` | A liquidity sweep and first zone engagement on the same 5-minute candle always became `SHADOW_AMBIGUOUS_SAME_BAR_ORDER`, even when price geometry proved that demand liquidity above the zone (or mirrored supply liquidity below it) had to be crossed before engagement | Allow the same-bar lifecycle only when the event candle opens beyond the liquidity level and the liquidity extreme lies strictly before the zone; keep every unprovable case fail-closed. Regression: `scripts/pinescript/tests/test_snd_same_bar_sweep_engagement_static.py`
 
 - 2026-06-18 | `scripts/pinescript/indicators/SND_Raw_RD_Forex_LAB.pine`, `scripts/pinescript/indicators/SND_Raw_RD_Forex_PROD.pine` | Debug-only hidden liquidity probing ran on every active invalidation pass, causing TradingView `RE10110` timeouts on heavier symbols like XAUUSD 5m | Gate the expensive origin liquidity probe behind the selected-time debug label window so normal chart execution does not scan hidden liquidity for every zone

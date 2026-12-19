@@ -52,14 +52,14 @@ describe('useOptimizerRunResults cache seeding', () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  async function readAfterRefresh() {
-    // TanStack schedules observer notifications on the next timer tick.
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    return container.textContent ?? '';
+  async function flushRefresh() {
+    // Flush the query notification without triggering another 3-second poll.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   }
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -82,6 +82,7 @@ describe('useOptimizerRunResults cache seeding', () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
@@ -137,7 +138,8 @@ describe('useOptimizerRunResults cache seeding', () => {
     });
 
     expect(container.textContent).toContain('EURUSD:1.1');
-    await expect.poll(readAfterRefresh).toContain('EURUSD:2.6');
+    await flushRefresh();
+    expect(container.textContent).toContain('EURUSD:2.6');
     expect(mockedFetchOptimizerRunResults).toHaveBeenCalledWith('run-1');
   });
 
@@ -186,7 +188,8 @@ describe('useOptimizerRunResults cache seeding', () => {
     });
 
     expect(container.textContent).toContain('GBPUSD:1.4');
-    await expect.poll(readAfterRefresh).toContain('empty');
+    await flushRefresh();
+    expect(container.textContent).toContain('empty');
     expect(mockedFetchOptimizerRunResults).toHaveBeenCalledWith('run-2');
   });
 });
