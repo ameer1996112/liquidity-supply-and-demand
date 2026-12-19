@@ -1,31 +1,38 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { ChartCandlestick, ChevronDown, ListFilter, X } from 'lucide-react';
+import { ChartCandlestick, ChevronDown, ListFilter, Scale, X } from 'lucide-react';
 import { SignalTable } from '@/components/dashboard/SignalTable';
 import { decisionLabels, formatDecisionPrice, type SignalDecision } from '@/components/dashboard/signalDecision';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { sessionDate, syntheticExamples } from './fixtures';
 import { PreviewChrome } from './chrome';
 import { ZoneInspector } from './v3/inspector';
+import { Evaluation } from './evaluation/dashboard';
 
 const dateLabel = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 }).format(new Date(sessionDate));
 
+const views = [
+  { name: 'Signal examples', icon: ListFilter, component: SignalExamples },
+  { name: 'V3 zone inspector', icon: ChartCandlestick, component: ZoneInspector },
+  { name: 'Evaluation & Risk', icon: Scale, component: Evaluation },
+];
+
 export function SyntheticDashboard() {
-  const [inspectZones, setInspectZones] = useState(false);
+  const [selected, setSelected] = useState(views[0]);
+  const View = selected.component;
   return (
-    <PreviewChrome>
+    <PreviewChrome evaluation={View === Evaluation}>
       <div className='research-views' role='group' aria-label='Dashboard view'>
-        <button type='button' aria-pressed={!inspectZones} onClick={() => setInspectZones(false)}>
-          <ListFilter aria-hidden='true' size={16} />Signal examples
-        </button>
-        <button type='button' aria-pressed={inspectZones} onClick={() => setInspectZones(true)}>
-          <ChartCandlestick aria-hidden='true' size={16} />V3 zone inspector
-        </button>
+        {views.map(view => (
+          <button type='button' key={view.name} aria-pressed={selected === view} onClick={() => setSelected(view)}>
+            <view.icon aria-hidden='true' size={16} /><span>{view.name}</span>
+          </button>
+        ))}
       </div>
-      {inspectZones ? <ZoneInspector /> : <SignalExamples />}
+      <View />
     </PreviewChrome>
   );
 }

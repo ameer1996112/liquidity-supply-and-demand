@@ -70,6 +70,14 @@ why a return qualifies, fails or remains ambiguous. Observations and
 conditional levels provide no evidence of a fill. See the
 [pinned V3 rules and expected events](docs/v3-zone-inspection.md).
 
+Open **Evaluation & Risk** to inspect a separate hypothetical $50,000 USD
+account. Choose one of 12 fixed scenarios, then select a mark or use the
+arrows to replay it. The daily and overall loss cards show current headroom
+and the first observed breach, even after recovery. The example rules use
+a $1,000 daily limit, a $2,000 overall limit and a confirmed midnight UTC
+equity reset. Only negative headroom breaches a limit. See the
+[account calculations and evidence limits](docs/synthetic-evaluation.md).
+
 Run the focused regression suite from `frontend/`.
 
 ```sh
