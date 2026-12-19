@@ -30,7 +30,7 @@ export function HealthScoreGauge({
     trailingPct,
     trailingLimitPct,
     consistencyPct,
-    consistencyLimitPct = 0,
+    consistencyLimitPct,
     safeToTrade,
     currentProfitPct
   );
