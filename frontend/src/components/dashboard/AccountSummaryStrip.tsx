@@ -140,7 +140,7 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
       </div>
 
       {/* Stats row */}
-      <div style={{ display: 'flex', gap: 12 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 8px' }}>
         <div>
           <div style={{ fontSize: 9, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
             Positions
