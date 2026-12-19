@@ -60,10 +60,15 @@ examples keep the same IDs, prices and UTC times across reloads.
 - **Rejected** shows the 09:05 decision with its reason and no fill.
   **Filtered** contains no examples.
 
-Expand **Why?** for evidence limits. A chart requires an approved local set
-of five-minute EUR/USD OHLC candles with source metadata and UTC timestamps
-aligned to these signals. Performance metrics require account or simulation
-scope, currency, exits, costs and equity history. Neither is generated here.
+Expand **Why?** for evidence limits. These two signals lack matching
+candles, exits, costs and equity history. No performance is inferred.
+
+Switch to **V3 zone inspector** for a separate set of nine synthetic
+EUR/USD cases. Select a case, then use the arrow buttons or the slider
+to inspect the closed candles. The chart shows when a zone forms and
+why a return qualifies, fails or remains ambiguous. Observations and
+conditional levels provide no evidence of a fill. See the
+[pinned V3 rules and expected events](docs/v3-zone-inspection.md).
 
 Run the focused regression suite from `frontend/`.
 
