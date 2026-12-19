@@ -15,6 +15,7 @@ describe('normalizeSignal', () => {
       size: 0.4,
     });
 
+    expect(signal.status).toBe('open');
     expect(signal.size).toBe(0.4);
     expect(signal.position_size).toBe(0.4);
   });

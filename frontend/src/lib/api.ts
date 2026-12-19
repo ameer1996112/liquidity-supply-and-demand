@@ -889,7 +889,7 @@ export interface AiRunResponse {
   signal_id?: number;
   run_type: string;
   analysis_mode?: string;
-  recommendation: 'allow' | 'block';
+  recommendation: CouncilSummary['recommendation'];
   confidence: number;
   reason_codes: string[];
   memo: string;

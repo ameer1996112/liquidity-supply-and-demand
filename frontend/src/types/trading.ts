@@ -12,6 +12,7 @@ export type SignalActionType =
   | 'cancel';
 export type SignalStatus =
   | 'active' // Live trade
+  | 'open' // normalizeSignal lowercases the database value OPEN
   | 'closed' // Trade completed
   | 'filtered' // Pre-execution filter
   | 'symbol_blacklisted' // Worker-side symbol whitelist block, shown as filtered in UI
