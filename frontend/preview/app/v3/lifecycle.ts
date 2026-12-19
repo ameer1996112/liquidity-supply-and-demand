@@ -95,7 +95,10 @@ export function replay(input: readonly Candle[]): Frame[] {
       if (first) frame = { ...empty, zone: first, state: 'fresh' };
       return frame;
     }
-    if (zone.invalid || frame.state === 'expired-route' || (zone.tap !== null && frame.state !== 'tapped')) return frame;
+    // Failing the tighter distance check disqualifies selection but does not
+    // end an armed attempt's observation window (Pine 3796–3806).
+    const awaitingClose = frame.state === 'tapped' || (frame.state === 'distance' && frame.observed === null);
+    if (zone.invalid || frame.state === 'expired-route' || (zone.tap !== null && !awaitingClose)) return frame;
 
     // Pine 3574–3713. Refresh before engagement, freeze at first touch,
     // process all returns before routes, then add newly confirmed zones.

@@ -19,7 +19,7 @@ const decisions: Record<Exclude<State, 'observed'>, [string, string]> = {
   'ambiguous-route': ['Route ambiguous', 'Both opposing zones were tapped on this candle. Their order is unknown.'],
   'ambiguous-break': ['Break order ambiguous', 'The anchor break and sweep share a candle. The open cannot establish their order.'],
   'ambiguous-touch': ['Touch order ambiguous', 'Sweep and touch share a candle. Its open does not establish which came first.'],
-  geometry: ['Geometry exception', 'The open allows the sweep before touch for setup purposes. The entry rule still requires a strictly earlier sweep.'],
+  geometry: ['Geometry exception', 'The open establishes sweep before touch for the setup. Both events share a candle, so the stricter entry rule fails.'],
   distance: ['Distance check failed', 'The pivot fits the half-tick observation allowance but exceeds the strict entry distance.'],
 };
 

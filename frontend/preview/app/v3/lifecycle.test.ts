@@ -118,6 +118,18 @@ describe('boundaries in the pinned rules', () => {
     expect(frames[8].liquidity).toMatchObject({ pivot: 6, known: 8, broken: 7 });
   });
 
+  it('replaces even an armed sequence only once a newer supported pivot is confirmed', () => {
+    const frames = replay([
+      ...demand.bars.slice(0, 12),
+      { open: 108555, high: 108590, low: 108525, close: 108580 },
+      { open: 108580, high: 108595, low: 108535, close: 108593 },
+      demand.bars[12],
+    ]);
+    expect(frames[12]).toMatchObject({ state: 'armed', liquidity: { pivot: 6, swept: 11 } });
+    expect(frames[13]).toMatchObject({ state: 'pivot', liquidity: { pivot: 11, known: 13, broken: null } });
+    expect(frames[14]).toMatchObject({ state: 'rejected', plan: null });
+  });
+
   it('allows half a tick for observation only', () => {
     const nearLimit = (low: number) => last([
       ...through(6, { low, close: 108590 }), { ...demand.bars[7], open: 108590, low: 108585 },
@@ -126,6 +138,16 @@ describe('boundaries in the pinned rules', () => {
     expect(nearLimit(108580).state).toBe('observed');
     expect(nearLimit(108581)).toMatchObject({ state: 'distance', observed: 12, plan: null });
     expect(nearLimit(108582).liquidity).toBeNull();
+  });
+
+  it('records a delayed diagnostic close without promoting an out-of-distance tap', () => {
+    const bars = [
+      ...through(6, { low: 108581, close: 108590 }), { ...demand.bars[7], open: 108590, low: 108585 },
+      ...demand.bars.slice(8, 12), { ...demand.bars[12], close: 108542 }, demand.bars[12],
+    ];
+    const frames = replay(bars);
+    expect(frames[12]).toMatchObject({ state: 'distance', observed: null, plan: null });
+    expect(frames[13]).toMatchObject({ state: 'distance', observed: 13, plan: null });
   });
 
   it('retains the first tap during a delayed response and fails closed on an adverse close', () => {
