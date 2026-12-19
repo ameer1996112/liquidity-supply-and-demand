@@ -3,8 +3,68 @@ import { describe, expect, it } from 'vitest';
 import { resolveTopBarTodayPnl } from './topBarTodayPnl';
 
 describe('resolveTopBarTodayPnl', () => {
+  it('requires evidence for a zero dashboard total and keeps a documented break-even day', () => {
+    const input = {
+      mode: 'PAPER' as const,
+      selectedAccountName: null,
+      activeTradingAccounts: [],
+      summary: {
+        total_pnl_today: 0, total_pnl_all_time: 0, total_win_rate: 0, total_active_positions: 0,
+        total_trades_today: 0, max_drawdown_pct: 0, accounts: [],
+      },
+    };
+    expect(resolveTopBarTodayPnl(input)).toBeNull();
+    expect(resolveTopBarTodayPnl({
+      ...input,
+      summary: { ...input.summary, total_trades_today: 2 },
+    })?.value).toBe(0);
+  });
+
+  it('keeps paper, live and dry-run daily fallback evidence separate', () => {
+    const source = {
+      selectedAccountName: null,
+      activeTradingAccounts: [],
+      stats: { pnl_source: 'signal_records' as const, live_daily_pnl: 50, paper_pnl_24h: 43 },
+      risk: { paper_daily_pnl: -12, live_daily_pnl: 60 },
+    };
+    expect(resolveTopBarTodayPnl({ ...source, mode: 'PAPER' })).toMatchObject({ value: -12, scope: 'PAPER' });
+    expect(resolveTopBarTodayPnl({ ...source, mode: 'LIVE' })).toMatchObject({ value: 50, scope: 'LIVE' });
+    expect(resolveTopBarTodayPnl({ ...source, mode: 'DRY_RUN' })).toBeNull();
+    expect(resolveTopBarTodayPnl({ ...source, mode: 'PAPER', risk: undefined })).toBeNull();
+  });
+
+  it('does not report mock daily stats or a broker-only profile placeholder as performance', () => {
+    expect(resolveTopBarTodayPnl({
+      mode: 'PAPER',
+      selectedAccountName: null,
+      activeTradingAccounts: [{ account_name: 'A', strategy_type: 'BROKER_PROFILE', daily_pnl: 0 }],
+      stats: { paper_daily_pnl: 32.2 },
+    })).toBeNull();
+  });
+
+  it('does not sum missing account data as zero or substitute a global value for an account', () => {
+    expect(resolveTopBarTodayPnl({
+      mode: 'PAPER',
+      selectedAccountName: null,
+      activeTradingAccounts: [{ account_name: 'A', daily_pnl: 12 }, { account_name: 'B' }],
+    })).toBeNull();
+    expect(resolveTopBarTodayPnl({
+      mode: 'PAPER',
+      selectedAccountName: 'A',
+      activeTradingAccounts: [{ account_name: 'A' }],
+      stats: { paper_daily_pnl: 15, pnl_source: 'signal_records' },
+      risk: { paper_daily_pnl: -5 },
+    })).toBeNull();
+    expect(resolveTopBarTodayPnl({
+      mode: 'PAPER',
+      selectedAccountName: 'A',
+      activeTradingAccounts: [{ account_name: 'A', daily_pnl: 0 }],
+    })?.value).toBe(0);
+  });
+
   it('prefers dashboard summary total for global today pnl', () => {
     const value = resolveTopBarTodayPnl({
+      mode: 'PAPER',
       selectedAccountName: null,
       activeTradingAccounts: [
         { account_name: 'ACG-DEMO-2', daily_pnl: -144.9 },
@@ -19,15 +79,17 @@ describe('resolveTopBarTodayPnl', () => {
         max_drawdown_pct: 0,
         accounts: [],
       },
-      todayPnlFromStats: -144.9,
-      riskDailyPnl: -144.9,
+      stats: { paper_daily_pnl: -144.9, pnl_source: 'signal_records' },
+      risk: { paper_daily_pnl: -144.9 },
     });
 
-    expect(value).toBe(-444.79);
+    expect(value?.value).toBe(-444.79);
+    expect(value?.scope).toBe('Trading-enabled accounts');
   });
 
   it('prefers matching dashboard summary account pnl for selected account', () => {
     const value = resolveTopBarTodayPnl({
+      mode: 'PAPER',
       selectedAccountName: 'ACG-DEMO-3',
       activeTradingAccounts: [
         { account_name: 'ACG-DEMO-2', daily_pnl: -144.9 },
@@ -67,10 +129,11 @@ describe('resolveTopBarTodayPnl', () => {
           },
         ],
       },
-      todayPnlFromStats: -144.9,
-      riskDailyPnl: -144.9,
+      stats: { paper_daily_pnl: -144.9, pnl_source: 'signal_records' },
+      risk: { paper_daily_pnl: -144.9 },
     });
 
-    expect(value).toBe(-301.04);
+    expect(value?.value).toBe(-301.04);
+    expect(value?.scope).toBe('ACG-DEMO-3');
   });
 });

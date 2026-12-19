@@ -14,7 +14,6 @@ import { TradePermissionsPanel } from '@/components/dashboard/TradePermissionsPa
 import { useTradingMode } from '@/providers/TradingModeProvider';
 import { useActiveAccount } from '@/providers/ActiveAccountProvider';
 import {
-  useSignalStats,
   useTradingSignals,
   useCouncilSummaries,
 } from '@/hooks/useTradingSignals';
@@ -27,6 +26,7 @@ import { useAccountsComparison } from '@/hooks/useAccounts';
 import type { TradingSignal } from '@/types/trading';
 import { TableSkeleton } from '@/components/shared/TableStates';
 import { cn } from '@/lib/utils';
+import { isSupabaseAvailable } from '@/lib/supabase';
 import { buildOpenPositionFallback } from '@/components/dashboard/openPositionFallback';
 import {
   buildEnabledAccountNames,
@@ -46,7 +46,7 @@ export default function DashboardPage() {
   useEffect(() => { setMounted(true); }, []);
 
   const { mode: activeMode } = useTradingMode();
-  const { broker_profile_id, activeProfile } = useActiveAccount();
+  const { activeProfile } = useActiveAccount();
   const { status, isConnected } = useConnectionHealth();
 
   // When a specific account is active, use its run_mode so PAPER accounts show their signals.
@@ -168,8 +168,6 @@ export default function DashboardPage() {
     signalAccountFilter,
   ]);
 
-  // Keep for log
-  void useSignalStats(broker_profile_id);
   const strategyName = visibleSignals[0]?.entry_model ?? visibleSignals[0]?.zone_type ?? 'Liquidity S&D';
 
   const { entries: logEntries, clear: clearLog } = useDashboardLog({
@@ -234,7 +232,7 @@ export default function DashboardPage() {
                   {visibleSignals.length}
                 </span>
               </div>
-              <ConnectionPill />
+              <ConnectionPill source={isSupabaseAvailable() ? 'Supabase' : 'Demo'} mode={signalMode} />
             </div>
             <div className='h-0 flex-1 overflow-hidden p-1.5'>
               {signalsLoading && visibleSignals.length === 0 ? (

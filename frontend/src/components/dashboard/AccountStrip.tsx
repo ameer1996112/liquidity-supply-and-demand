@@ -34,8 +34,9 @@ function StatusPill({ status }: { status: string }) {
       : status === 'error'
       ? 'var(--to-short)'
       : 'var(--to-warning)';
-  const label =
-    status === 'connected' ? 'Live' : status === 'error' ? 'Error' : 'Offline';
+  const labels: Record<string, string> = {
+    connected: 'Connected', error: 'Error', offline: 'Offline', disconnected: 'Disconnected',
+  };
 
   return (
     <span
@@ -52,7 +53,7 @@ function StatusPill({ status }: { status: string }) {
           animation: status === 'connected' ? 'as-pulse 2s ease-in-out infinite' : undefined,
         }}
       />
-      <span className="font-mono text-[9px] uppercase tracking-widest">{label}</span>
+      <span className="font-mono text-[9px] uppercase tracking-widest">{labels[status] ?? 'Unavailable'}</span>
     </span>
   );
 }
@@ -112,9 +113,12 @@ function AccountCard({
   onNavigate: () => void;
 }) {
   const rail = connectionRail(account.connection_status || 'unknown');
-  const balanceStr = account.balance != null
-    ? `$${account.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    : '—';
+  const balanceStr = account.balance != null && Number.isFinite(account.balance)
+    ? account.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : 'Unavailable';
+  const asOf = account.last_sync_time ?? account.last_sync ?? 'sync time unavailable';
+  // Account comparison does not include the broker's deposit currency.
+  const balanceLabel = `Account snapshot · ${account.account_name} · balance · currency unavailable · ${asOf}`;
 
   return (
     <div
@@ -140,8 +144,9 @@ function AccountCard({
       {/* Card body — click to filter */}
       <button
         id={`account-strip-filter-${account.account_name.replace(/\s+/g, '-').toLowerCase()}`}
+        aria-pressed={isActive}
         onClick={onFilter}
-        className="w-full pl-4 pr-3 pt-3 pb-2 text-left focus:outline-none"
+        className="w-full pl-4 pr-3 pt-3 pb-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--to-warning)]"
       >
         {/* Row 1: name + chips */}
         <div className="flex items-start justify-between gap-2 mb-1">
@@ -175,6 +180,7 @@ function AccountCard({
 
         {/* Row 3: balance (big number) */}
         <p
+          title={balanceLabel}
           className="font-mono tabular-nums mt-1.5 leading-none transition-colors"
           style={{
             fontSize: 15,
@@ -183,6 +189,7 @@ function AccountCard({
             letterSpacing: '-0.02em',
           }}
         >
+          <span className="sr-only">{balanceLabel} </span>
           {balanceStr}
         </p>
 
@@ -251,21 +258,21 @@ export function AccountStrip({
     );
   }
 
-  if (!accounts.length) {
+  const visibleAccounts = accounts.filter(
+    (account) => account.connection_status !== 'disconnected' || account.balance != null,
+  );
+  if (!visibleAccounts.length) {
     return (
       <div
         className="rounded-xl ring-1 ring-dashed ring-[var(--to-border)] py-5 text-center"
         style={{ backgroundColor: 'var(--to-surface)' }}
       >
-        <p className="text-[11px] text-[var(--to-text-dim)]">No accounts configured</p>
+        <p className="text-[11px] text-[var(--to-text-dim)]">
+          {accounts.length ? 'Account snapshots unavailable' : 'No accounts configured'}
+        </p>
       </div>
     );
   }
-
-  // Split accounts to only show live (connected or having balance)
-  const liveAccounts = accounts.filter(
-    (a) => !(a.connection_status === 'disconnected' && a.balance == null),
-  );
 
   return (
     <>
@@ -277,27 +284,24 @@ export function AccountStrip({
         }
       `}</style>
 
-      {/* ── Live account cards ── */}
-      {liveAccounts.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
-          {liveAccounts.map((account) => {
-            const isActive = activeAccount === account.account_name;
-            const sigCount = signalCounts[account.account_name] ?? 0;
-            return (
-              <AccountCard
-                key={account.account_name}
-                account={account}
-                isActive={isActive}
-                sigCount={sigCount}
-                onFilter={() => onAccountSelect?.(isActive ? undefined : account.account_name)}
-                onNavigate={() =>
-                  router.push(`/accounts/${encodeURIComponent(account.account_name)}`)
-                }
-              />
-            );
-          })}
-        </div>
-      )}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
+        {visibleAccounts.map((account) => {
+          const isActive = activeAccount === account.account_name;
+          const sigCount = signalCounts[account.account_name] ?? 0;
+          return (
+            <AccountCard
+              key={account.account_name}
+              account={account}
+              isActive={isActive}
+              sigCount={sigCount}
+              onFilter={() => onAccountSelect?.(isActive ? undefined : account.account_name)}
+              onNavigate={() =>
+                router.push(`/accounts/${encodeURIComponent(account.account_name)}`)
+              }
+            />
+          );
+        })}
+      </div>
     </>
   );
 }

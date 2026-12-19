@@ -1113,10 +1113,9 @@ export function SignalInspector({
       <SheetContent
         data-testid='signal-inspector-drawer'
         className='w-full sm:max-w-xl bg-background border-border p-0'
-        aria-describedby='signal-inspector-desc'
         showCloseButton={false}
       >
-        <SheetDescription id='signal-inspector-desc' className='sr-only'>
+        <SheetDescription className='sr-only'>
           Trade details and AI reasoning
         </SheetDescription>
         <ScrollArea className='h-full'>

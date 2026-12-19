@@ -21,6 +21,7 @@ describe('SignalInspector decision summary', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -32,6 +33,7 @@ describe('SignalInspector decision summary', () => {
       root.unmount();
     });
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     container.remove();
   });
 
@@ -75,6 +77,8 @@ describe('SignalInspector decision summary', () => {
       );
     });
 
+    const description = document.querySelector('[role="dialog"]')?.getAttribute('aria-describedby');
+    expect(document.getElementById(description ?? '')?.textContent).toBe('Trade details and AI reasoning');
     const aiTab = Array.from(document.querySelectorAll('button')).find((el) =>
       el.textContent?.includes('AI Brain')
     );

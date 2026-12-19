@@ -66,6 +66,7 @@ describe('RecentSignalsPanel drawer behavior', () => {
     }
 
     vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     mockedUseTradingSignals.mockReturnValue({
       data: [signalFixture],
       isLoading: false,
