@@ -8,7 +8,7 @@ import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/600.css';
 import '@fontsource/space-grotesk/600.css';
 import '@fontsource/outfit/400.css';
-import '@/app/globals.css';
+import './preview.css';
 import '@/styles/sovereign-terminal.css';
 
 export const metadata: Metadata = {

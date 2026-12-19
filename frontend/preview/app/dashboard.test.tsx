@@ -20,6 +20,12 @@ it('opens deterministic local fill and rejection evidence without fetching', () 
   try {
     act(() => root.render(<SyntheticDashboard />));
     expect(container.textContent).toContain('Synthetic EUR/USD · 5-minute');
+    expect(container.querySelector('[aria-label="TradeOps sidebar"]')).toBeTruthy();
+    expect(container.querySelector('header h1')?.textContent).toBe('Dashboard');
+    expect(Array.from(container.querySelectorAll('main h2'), (heading) => heading.textContent))
+      .toEqual(['Accounts', 'Trade Permissions', 'Open Positions', 'Latest Signals', 'Live Log']);
+    expect(Array.from(container.querySelectorAll('nav a'), (link) => link.getAttribute('href')))
+      .toEqual(['/', '/']);
     const filled = row('synthetic-eurusd-5m-fill-001');
     expect(filled.textContent).toContain('09:00 UTC');
     act(() => filled.click());
