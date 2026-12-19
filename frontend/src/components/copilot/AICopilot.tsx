@@ -6,12 +6,6 @@ import {
   X,
   Send,
   RotateCcw,
-  TrendingUp,
-  BarChart2,
-  Calendar,
-  Award,
-  AlertCircle,
-  Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
@@ -333,19 +327,6 @@ function TypingIndicator() {
     </div>
   );
 }
-
-// ── Quick Action Icons ────────────────────────────────────────────────────────
-
-const ACTION_ICONS: Record<string, React.ReactNode> = {
-  '💰 PnL Summary': <TrendingUp className='h-3 w-3' />,
-  "📅 Today's Summary": <Calendar className='h-3 w-3' />,
-  '❌ Why Rejected?': <AlertCircle className='h-3 w-3' />,
-  '🏆 Best Setups': <Award className='h-3 w-3' />,
-  '📊 By Symbol': <BarChart2 className='h-3 w-3' />,
-  '🕐 By Session': <Zap className='h-3 w-3' />,
-  '📆 By Day': <Calendar className='h-3 w-3' />,
-  '📐 Sharpe Ratio': <TrendingUp className='h-3 w-3' />,
-};
 
 // ── Main Component ────────────────────────────────────────────────────────────
 

@@ -117,6 +117,11 @@ function ToastItem({
     return () => clearTimeout(t);
   }, []);
 
+  const handleDismiss = useCallback(() => {
+    setLeaving(true);
+    setTimeout(() => onDismiss(toast.id), 300);
+  }, [onDismiss, toast.id]);
+
   // Auto-dismiss with progress bar
   useEffect(() => {
     if (duration === 0) return;
@@ -131,13 +136,7 @@ function ToastItem({
       }
     }, 50);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [duration]);
-
-  const handleDismiss = useCallback(() => {
-    setLeaving(true);
-    setTimeout(() => onDismiss(toast.id), 300);
-  }, [onDismiss, toast.id]);
+  }, [duration, handleDismiss]);
 
   return (
     <div

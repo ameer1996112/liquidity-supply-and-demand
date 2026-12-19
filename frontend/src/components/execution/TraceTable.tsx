@@ -3,16 +3,13 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Badge } from '@/components/ui/badge';
-import { TraceDrawer, deriveBrokerStatus } from './TraceDrawer';
+import { TraceDrawer } from './TraceDrawer';
 import { useTraceDetail } from '@/hooks/usePipelineTraces';
-import type { TraceSummary, TraceDetail } from '@/types/execution';
+import type { TraceSummary } from '@/types/execution';
 import {
   CheckCircle2,
   XCircle,
   Clock,
-  Wifi,
-  WifiOff,
   ChevronRight,
   Radio,
 } from 'lucide-react';
@@ -63,21 +60,6 @@ function TraceStatusIcon({ trace }: { trace: TraceSummary }) {
     return <CheckCircle2 className='h-3.5 w-3.5 text-[var(--to-long)]' />;
   }
   return <Clock className='h-3.5 w-3.5 text-[var(--to-text-dim)]' />;
-}
-
-function SideBadge({ side }: { side: string | null | undefined }) {
-  if (!side) return <span className='text-[var(--to-text-dim)]'>—</span>;
-  const isBuy = side.toLowerCase() === 'buy';
-  return (
-    <span
-      className={cn(
-        'inline-block rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase',
-        isBuy ? 'bg-[var(--to-long)]/10 text-[var(--to-long)]' : 'bg-[var(--to-short)]/10 text-[var(--to-short)]',
-      )}
-    >
-      {side}
-    </span>
-  );
 }
 
 function RunModeBadge({ mode }: { mode: string | null | undefined }) {

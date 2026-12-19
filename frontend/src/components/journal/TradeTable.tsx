@@ -3,7 +3,6 @@
 import { useState, useMemo } from 'react';
 import { TradingSignal, getSymbol, getScore, getPnl } from '@/types/trading';
 import { ExpandableTradeRow } from './ExpandableTradeRow';
-import { cn } from '@/lib/utils';
 import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { calculateJournalRisk } from './riskFormat';
 
@@ -114,8 +113,6 @@ function getSortValue(signal: TradingSignal, key: SortKey): number | string {
       return 0;
   }
 }
-
-type ModeFilter = 'all' | 'LIVE' | 'PAPER';
 
 export function TradeTable({ signals, onInspect }: TradeTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('date');

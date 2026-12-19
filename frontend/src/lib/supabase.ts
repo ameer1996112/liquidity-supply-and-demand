@@ -207,7 +207,6 @@ export async function fetchSignalStats(
   const paperClosed = eligibleForPnl.filter(isPaper);
 
   const liveWins = liveClosed.filter((s) => getPnlUsd(s) > 0);
-  const _liveLosses = liveClosed.filter((s) => getPnlUsd(s) <= 0);
   const liveWinRate =
     liveClosed.length > 0 ? (liveWins.length / liveClosed.length) * 100 : 0;
 

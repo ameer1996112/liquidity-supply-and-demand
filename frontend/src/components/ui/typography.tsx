@@ -16,7 +16,6 @@ import { HTMLAttributes } from 'react';
 import {
   EMPTY_VALUE,
   formatCurrency,
-  formatNumber,
   formatPercent,
   normalizeNegativeZero,
 } from '@/lib/formatters';

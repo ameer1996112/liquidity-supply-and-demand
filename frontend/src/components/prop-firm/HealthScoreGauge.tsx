@@ -1,7 +1,6 @@
 'use client';
 
 import { CheckCircle, AlertTriangle } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { computeHealthScore } from './propFirmUtils';
 
 interface HealthScoreGaugeProps {

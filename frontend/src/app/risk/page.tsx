@@ -16,7 +16,6 @@ import {
   Gauge,
   Shield,
   ShieldCheck,
-  TrendingDown,
 } from 'lucide-react';
 import { useConnectionHealth } from '@/hooks/useConnectionHealth';
 import { PageStatusBanner } from '@/components/shared/PageStatusBanner';

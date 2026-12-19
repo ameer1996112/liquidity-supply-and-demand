@@ -78,7 +78,6 @@ export function useDashboardLog({
         source: 'CONFIG',
       },
     ]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounted]);
 
   // Update HEALTH entry when connection status changes (health check may complete after initial seed)

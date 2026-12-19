@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Minus, Inbox } from 'lucide-react';
+import { useState } from 'react';
+import { Inbox } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Ticket, TicketStatus, STATUS_COLUMNS } from './types';
 import { TicketCard } from './TicketCard';

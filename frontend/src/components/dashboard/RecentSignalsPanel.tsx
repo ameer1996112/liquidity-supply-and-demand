@@ -120,7 +120,6 @@ const SignalRowMemo = memo(function SignalRow({
   const side = getSide(signal);
   const pnl = getPnl(signal);
   const isBuy = side === 'buy';
-  const isActive = signal.status?.toLowerCase() === 'active';
   const strategyBadge = getStrategyBadge(signal);
 
   return (
