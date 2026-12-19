@@ -4,9 +4,15 @@ import { apiFetch, resolveApiBaseUrl } from './api';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('apiFetch', () => {
+  it('uses the backend proxy by default and honors an explicit local API origin', () => {
+    expect(resolveApiBaseUrl('')).toBe('/backend');
+    expect(resolveApiBaseUrl('http://localhost:8000/')).toBe('http://localhost:8000');
+  });
+
   it('uses the same-origin backend proxy for Railway browser deployments', () => {
     expect(resolveApiBaseUrl(
       'https://grand-learning-production-bc96.up.railway.app',

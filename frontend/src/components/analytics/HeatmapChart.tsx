@@ -2,11 +2,6 @@
 
 import { cn } from '@/lib/utils';
 
-interface HeatmapCell {
-  value: number;
-  label?: string;
-}
-
 interface HeatmapChartProps {
   title: string;
   rows: string[];
@@ -37,7 +32,6 @@ export function HeatmapChart({
   rows,
   columns,
   data,
-  valueLabel = 'PnL',
 }: HeatmapChartProps) {
   const allValues = data.flat();
   const min = Math.min(...allValues, 0);

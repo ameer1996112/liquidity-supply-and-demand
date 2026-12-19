@@ -8,7 +8,6 @@ import {
   Zap,
   Inbox,
   AlertTriangle,
-  Info,
   ChevronDown,
   ChevronUp,
   BellOff,
@@ -19,14 +18,15 @@ import type { Alert } from '@/hooks/useAlerts';
 
 // ── Icon by alert type ────────────────────────────────────────
 
-function alertIcon(type: string) {
+function AlertTypeIcon({ type }: { type: string }) {
   const t = type.toLowerCase();
-  if (t.includes('drawdown') || t.includes('loss')) return TrendingDown;
-  if (t.includes('position_age') || t.includes('age')) return Clock;
-  if (t.includes('latency') || t.includes('slippage')) return Zap;
-  if (t.includes('dlq')) return Inbox;
-  if (t.includes('critical') || t.includes('shield')) return ShieldAlert;
-  return AlertTriangle;
+  const className = 'h-3.5 w-3.5';
+  if (t.includes('drawdown') || t.includes('loss')) return <TrendingDown className={className} />;
+  if (t.includes('position_age') || t.includes('age')) return <Clock className={className} />;
+  if (t.includes('latency') || t.includes('slippage')) return <Zap className={className} />;
+  if (t.includes('dlq')) return <Inbox className={className} />;
+  if (t.includes('critical') || t.includes('shield')) return <ShieldAlert className={className} />;
+  return <AlertTriangle className={className} />;
 }
 
 // ── Severity styling ─────────────────────────────────────────
@@ -106,7 +106,6 @@ export function AlertItem({ alert, onMarkRead, onSnooze }: AlertItemProps) {
 
   const sev = String(alert.severity).toLowerCase();
   const style = severityStyle(sev);
-  const Icon = alertIcon(alert.alert_type);
 
   const metaEntries = Object.entries(alert.metadata ?? {}).filter(
     ([k]) => k !== 'source',
@@ -127,7 +126,7 @@ export function AlertItem({ alert, onMarkRead, onSnooze }: AlertItemProps) {
           style.icon,
         )}
       >
-        <Icon className="h-3.5 w-3.5" />
+        <AlertTypeIcon type={alert.alert_type} />
       </div>
 
       {/* Body */}

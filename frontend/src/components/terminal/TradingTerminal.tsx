@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { CandlestickChart } from './CandlestickChart';
 import { ActivePositionsTable } from './ActivePositionsTable';
 import { ExecutionLog } from './ExecutionLog';

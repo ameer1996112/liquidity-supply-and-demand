@@ -19,7 +19,6 @@ import {
   useDeleteSymbolRiskRuleSupabase,
 } from '@/hooks/useSymbolRiskRulesSupabase';
 import type { SymbolRiskRule } from '@/types/rules';
-import { cn } from '@/lib/utils';
 
 type EditingRow = Partial<SymbolRiskRule> & { symbol: string };
 const EMPTY: EditingRow = {

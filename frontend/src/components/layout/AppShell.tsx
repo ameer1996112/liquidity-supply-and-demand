@@ -29,7 +29,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     marketOpen,
     closeCopilot,
     toggleCopilot,
-    toggleMarket,
     closeMarket,
   } = useShellActions();
 

@@ -127,8 +127,6 @@ export function CandlestickChart() {
   const gap = Math.floor(CHART_W / visible.length);
 
   const toY = (p: number) => PAD_TOP + ((maxP - p) / priceRange) * CHART_H;
-  const toVolY = (v: number) =>
-    PAD_TOP + CHART_H + 4 + VOL_H - (v / maxVol) * VOL_H;
 
   const priceLevels = niceRange(minP, maxP, 5);
 

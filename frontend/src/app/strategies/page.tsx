@@ -11,7 +11,6 @@ import {
   ToggleRight,
 } from 'lucide-react';
 import {
-  API_BASE_URL,
   getStrategiesUrl,
   getStrategyDetailUrl,
   getStrategyActivateUrl,

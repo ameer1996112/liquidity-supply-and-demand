@@ -212,7 +212,6 @@ export function CalendarPnlView({ signals }: CalendarPnlViewProps) {
               : null;
 
           const isProfit = data && data.pnl > 0;
-          const isLoss = data && data.pnl < 0;
 
           return (
             <div

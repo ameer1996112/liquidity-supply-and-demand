@@ -1,14 +1,15 @@
 """Dashboard Summary API — aggregates multi-account PnL, positions, and stats."""
 
-import logging
 import json
-from datetime import datetime, timedelta, date, timezone
+import logging
+import math
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from typing import List, Optional
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from src.adapters.supabase_api import get_api_supabase as _get_supabase
 
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OPTIMIZATION_RESULTS_DIR = PROJECT_ROOT / "scripts" / "optimization_results"
+_TIMESTAMP = TypeAdapter(datetime)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -32,32 +34,96 @@ def _derive_account_type(profile: dict) -> str:
     return "evaluation"
 
 
-def _signal_pnl(s: dict) -> float:
-    """Return broker-actual realized PnL, falling back to legacy pnl field."""
-    return s.get("pnl_usd") or s.get("pnl") or 0
+def _signal_pnl(s: dict) -> float | None:
+    """Prefer reported USD, including zero. Only absent USD permits a legacy value."""
+    value = s.get("pnl_usd")
+    if value is None:
+        value = s.get("pnl")
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return amount if math.isfinite(amount) else None
 
 
-class AccountSummaryItem(BaseModel):
+def _reporting_time(signal: dict) -> datetime | None:
+    timestamp = signal.get("closed_at") or signal.get("created_at")
+    if not isinstance(timestamp, str):
+        return None
+    try:
+        instant = _TIMESTAMP.validate_python(timestamp)
+    except ValidationError:
+        return None
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    return instant.astimezone(timezone.utc)
+
+
+class _SignalMetrics(BaseModel):
+    pnl_today: float | None = None
+    pnl_total: float | None = None
+    win_rate: float | None = None
+    trades_today: int | None = None
+    trades_90d: int | None = None
+
+
+def _complete_pnl(values: list[float | None]) -> float | None:
+    """Do not present an empty or partial sum as a complete period's result."""
+    if not values or None in values:
+        return None
+    return round(math.fsum(value for value in values if value is not None), 2)
+
+
+def _signal_metrics(signals: list[dict] | None, now: datetime) -> _SignalMetrics:
+    if signals is None:
+        return _SignalMetrics()
+
+    today = now.date()
+    values: list[float | None] = []
+    daily: list[float | None] | None = []
+    for signal in signals:
+        reported_at = _reporting_time(signal)
+        # A signal created inside the window can still close after this snapshot.
+        if reported_at is not None and reported_at > now:
+            continue
+        value = _signal_pnl(signal)
+        values.append(value)
+        if reported_at is None:
+            daily = None  # The creation window is known, but the reporting day is not.
+        elif daily is not None and reported_at.date() == today:
+            daily.append(value)
+
+    total = _complete_pnl(values)
+    wins = sum(value is not None and value > 0 for value in values)
+    return _SignalMetrics(
+        pnl_today=_complete_pnl(daily) if daily is not None else None,
+        pnl_total=total,
+        win_rate=round(wins / len(values) * 100, 1) if total is not None else None,
+        trades_today=len(daily) if daily is not None else None,
+        trades_90d=len(values),
+    )
+
+
+class AccountSummaryItem(_SignalMetrics):
     id: int
     name: str
     account_type: str
     run_mode: str
     connection_status: str
-    pnl_today: float
-    pnl_total: float
-    positions_count: int
-    win_rate: float
-    trades_today: int
+    positions_count: int | None
 
 
 class DashboardSummary(BaseModel):
-    total_pnl_today: float
-    total_pnl_all_time: float
-    total_win_rate: float
-    total_active_positions: int
-    total_trades_today: int
+    total_pnl_today: float | None
+    total_pnl_all_time: float | None  # Legacy wire name for the trailing 90 days.
+    total_win_rate: float | None
+    total_active_positions: int | None
+    total_trades_today: int | None
+    total_trades_90d: int | None
     max_drawdown_pct: float
-    accounts: List[AccountSummaryItem]
+    accounts: list[AccountSummaryItem]
 
 
 def _read_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
@@ -69,44 +135,59 @@ def _read_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/summary", response_model=DashboardSummary)
-async def get_dashboard_summary():
+async def get_dashboard_summary() -> DashboardSummary:
     from src.adapters.supabase_api import is_supabase_connection_error, reset_api_supabase
     sb = _get_supabase()
 
-    profiles: list = []
-    signals: list = []
-    open_signals: list = []
+    profiles: list[dict] = []
+    active_profile_ids: set[int] = set()
+    signals: list[dict] | None = None
+    position_counts: Counter[int] | None = None
 
     # 1. Fetch trading-enabled broker profiles only
     try:
-        profiles_resp = sb.table("broker_profiles").select(
-            "id, name, evaluation_mode, evaluation_phase, run_mode, connection_status,"
-            "is_active, selected_for_trading"
-        ).execute()
-        profiles = [
-            profile for profile in (profiles_resp.data or [])
-            if profile.get("is_active", True) and profile.get("selected_for_trading") is True
-        ]
+        profiles_resp = (
+            sb.table("broker_profiles")
+            .select("id, name, evaluation_mode, evaluation_phase, run_mode, connection_status", count="exact")
+            .eq("is_active", True)
+            .eq("selected_for_trading", True)
+            .execute()
+        )
+        # Complete signal reads for a subset cannot establish portfolio totals.
+        rows = profiles_resp.data
+        profile_ids = {row["id"] for row in (rows or []) if type(row.get("id")) is int}
+        if isinstance(rows, list) and profiles_resp.count == len(rows) == len(profile_ids):
+            profiles = rows
+            active_profile_ids = profile_ids
+        else:
+            logger.warning("dashboard/summary: incomplete broker profile discovery")
     except Exception as exc:
         if is_supabase_connection_error(exc):
             reset_api_supabase()
         logger.warning("dashboard/summary: failed to fetch broker profiles: %s", exc)
 
-    active_profile_ids = {profile["id"] for profile in profiles if profile.get("id") is not None}
-
     # 2. Fetch closed signals for PnL stats (last 90 days)
-    since = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=90)).isoformat()
     if active_profile_ids:
         try:
-            signals_resp = sb.table("trading_signals").select(
-                "broker_profile_id, status, pnl, pnl_usd, created_at, closed_at"
-            ).gte("created_at", since).in_(
-                "status", ["closed", "CLOSED", "executed", "EXECUTED"]
-            ).execute()
-            signals = [
-                signal for signal in (signals_resp.data or [])
-                if signal.get("broker_profile_id") in active_profile_ids
-            ]
+            signals_resp = (
+                sb.table("trading_signals")
+                .select("broker_profile_id, status, pnl, pnl_usd, created_at, closed_at", count="exact")
+                .in_("broker_profile_id", sorted(active_profile_ids))
+                .in_("status", ["closed", "CLOSED", "executed", "EXECUTED"])
+                .gte("created_at", since)
+                .lte("created_at", now.isoformat())
+                .execute()
+            )
+            # A row limit can truncate an otherwise successful query.
+            if signals_resp.data is not None and signals_resp.count == len(signals_resp.data):
+                signals = [
+                    signal for signal in signals_resp.data
+                    if signal.get("broker_profile_id") in active_profile_ids
+                ]
+            else:
+                logger.warning("dashboard/summary: incomplete signal history")
         except Exception as exc:
             if is_supabase_connection_error(exc):
                 reset_api_supabase()
@@ -115,47 +196,33 @@ async def get_dashboard_summary():
     # 3. Fetch open positions count
     if active_profile_ids:
         try:
-            open_resp = sb.table("trading_signals").select(
-                "broker_profile_id"
-            ).in_("status", ["active", "ACTIVE", "open", "OPEN"]).execute()
-            open_signals = [
-                signal for signal in (open_resp.data or [])
-                if signal.get("broker_profile_id") in active_profile_ids
-            ]
+            open_resp = (
+                sb.table("trading_signals")
+                .select("broker_profile_id", count="exact")
+                .in_("broker_profile_id", sorted(active_profile_ids))
+                .in_("status", ["active", "ACTIVE", "open", "OPEN"])
+                .execute()
+            )
+            # Only a complete, scoped read can establish zero open positions.
+            rows = open_resp.data
+            if (
+                isinstance(rows, list)
+                and open_resp.count == len(rows)
+                and all(row.get("broker_profile_id") in active_profile_ids for row in rows)
+            ):
+                position_counts = Counter(row["broker_profile_id"] for row in rows)
+            else:
+                logger.warning("dashboard/summary: incomplete open positions")
         except Exception as exc:
             if is_supabase_connection_error(exc):
                 reset_api_supabase()
             logger.warning("dashboard/summary: failed to fetch open positions: %s", exc)
 
-    today_str = date.today().isoformat()
-
-    def _is_today(s: dict) -> bool:
-        ts = s.get("closed_at") or s.get("created_at") or ""
-        return ts.startswith(today_str)
-
     account_items = []
-    total_pnl_today = 0.0
-    total_pnl_all_time = 0.0
-    total_wins = 0
-    total_closed = 0
-    total_trades_today = 0
 
     for profile in profiles:
         pid = profile["id"]
-        acct_signals = [s for s in signals if s.get("broker_profile_id") == pid]
-        acct_open = [s for s in open_signals if s.get("broker_profile_id") == pid]
-
-        pnl_total = sum(_signal_pnl(s) for s in acct_signals)
-        pnl_today = sum(_signal_pnl(s) for s in acct_signals if _is_today(s))
-        trades_today = sum(1 for s in acct_signals if _is_today(s))
-        wins = sum(1 for s in acct_signals if _signal_pnl(s) > 0)
-        win_rate = round((wins / len(acct_signals) * 100), 1) if acct_signals else 0.0
-
-        total_pnl_today += pnl_today
-        total_pnl_all_time += pnl_total
-        total_wins += wins
-        total_closed += len(acct_signals)
-        total_trades_today += trades_today
+        acct_signals = None if signals is None else [s for s in signals if s.get("broker_profile_id") == pid]
 
         account_items.append(AccountSummaryItem(
             id=pid,
@@ -163,24 +230,23 @@ async def get_dashboard_summary():
             account_type=_derive_account_type(profile),
             run_mode=profile.get("run_mode", "PAPER"),
             connection_status=profile.get("connection_status", "unknown"),
-            pnl_today=round(pnl_today, 2),
-            pnl_total=round(pnl_total, 2),
-            positions_count=len(acct_open),
-            win_rate=win_rate,
-            trades_today=trades_today,
+            positions_count=position_counts[pid] if position_counts is not None else None,
+            **_signal_metrics(acct_signals, now).model_dump(),
         ))
 
-    overall_win_rate = round((total_wins / total_closed * 100), 1) if total_closed else 0.0
+    # Recompute from the underlying rows, never from rounded account amounts or rates.
+    totals = _signal_metrics(signals, now)
 
     # Max drawdown — best-effort from daily_stats (Table unimplemented)
     max_drawdown_pct = 0.0
 
     return DashboardSummary(
-        total_pnl_today=round(total_pnl_today, 2),
-        total_pnl_all_time=round(total_pnl_all_time, 2),
-        total_win_rate=overall_win_rate,
-        total_active_positions=len(open_signals),
-        total_trades_today=total_trades_today,
+        total_pnl_today=totals.pnl_today,
+        total_pnl_all_time=totals.pnl_total,
+        total_win_rate=totals.win_rate,
+        total_active_positions=position_counts.total() if position_counts is not None else None,
+        total_trades_today=totals.trades_today,
+        total_trades_90d=totals.trades_90d,
         max_drawdown_pct=max_drawdown_pct,
         accounts=account_items,
     )

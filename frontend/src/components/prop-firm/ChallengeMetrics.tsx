@@ -60,7 +60,7 @@ export function ChallengeMetrics({
     hasConsistencyRule && {
       key: 'consistency',
       value: consistencyPct,
-      limit: consistencyLimitPct = 0,
+      limit: consistencyLimitPct,
       label: 'Consistency Rule',
       thresholds: { safe: 0.75, caution: 0.9 },
     },

@@ -6,15 +6,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Eye,
   Pause,
-  Play,
   RefreshCw,
-  Settings,
   Trash2,
-  AlertTriangle,
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { syncAccount, type AccountComparisonApi } from '@/lib/api';
 import { cn } from '@/lib/utils';

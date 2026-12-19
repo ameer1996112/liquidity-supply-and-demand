@@ -43,7 +43,7 @@ function ResultsHarness({ runId }: { runId: string }) {
   const { data = [] } = useOptimizerRunResults(runId);
   return (
     <div data-testid='results-state'>
-      {data.map((result) => `${result.symbol}:${result.metrics?.score ?? '--'}`).join('|') || 'empty'}
+      {Object.values(data).map((result) => `${result.symbol}:${result.metrics?.score ?? '--'}`).join('|') || 'empty'}
     </div>
   );
 }
@@ -52,7 +52,14 @@ describe('useOptimizerRunResults cache seeding', () => {
   let container: HTMLDivElement;
   let root: Root;
 
+  async function flushRefresh() {
+    // Flush the query notification without triggering another 3-second poll.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  }
+
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -63,6 +70,7 @@ describe('useOptimizerRunResults cache seeding', () => {
     mockedFetchOptimizerRunStressResults.mockResolvedValue([]);
     mockedFetchAgentStatus.mockResolvedValue({
       agent_online: true,
+      desktop_ready: true,
       chrome_ready: true,
       agent_version: 'test',
       last_heartbeat: Date.now() / 1000,
@@ -74,6 +82,8 @@ describe('useOptimizerRunResults cache seeding', () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
@@ -128,7 +138,8 @@ describe('useOptimizerRunResults cache seeding', () => {
     });
 
     expect(container.textContent).toContain('EURUSD:1.1');
-    await expect.poll(() => container.textContent ?? '').toContain('EURUSD:2.6');
+    await flushRefresh();
+    expect(container.textContent).toContain('EURUSD:2.6');
     expect(mockedFetchOptimizerRunResults).toHaveBeenCalledWith('run-1');
   });
 
@@ -177,7 +188,8 @@ describe('useOptimizerRunResults cache seeding', () => {
     });
 
     expect(container.textContent).toContain('GBPUSD:1.4');
-    await expect.poll(() => container.textContent ?? '').toContain('empty');
+    await flushRefresh();
+    expect(container.textContent).toContain('empty');
     expect(mockedFetchOptimizerRunResults).toHaveBeenCalledWith('run-2');
   });
 });

@@ -1,5 +1,9 @@
 export const EMPTY_VALUE = '—';
 
+export function formatPositionCount(count: number | null | undefined): string {
+  return count != null && Number.isSafeInteger(count) && count >= 0 ? String(count) : 'Unavailable';
+}
+
 export function normalizeNegativeZero(
   value: number | null | undefined,
   epsilon: number = 0.0005

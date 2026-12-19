@@ -255,6 +255,10 @@ const stressFixture = {
   ],
 } as const;
 
+vi.mock('@/hooks/useTradePermissionsDashboard', () => ({
+  useTradePermissionsDashboard: () => ({ data: undefined, isLoading: false }),
+}));
+
 vi.mock('@/hooks/useOptimizerRuns', () => ({
   useOptimizerRuns: () => ({
     data: [runFixture['run-2026-04-13'], runFixture['run-2026-04-11'], runFixture['run-2026-04-10']],
@@ -302,6 +306,7 @@ describe('OptimizerRunsWorkspace', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     createRunMutate.mockClear();
     agentStatusFixture = {
       agent_online: true,
@@ -318,6 +323,7 @@ describe('OptimizerRunsWorkspace', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
   });
 
   it('renders running summary and results', () => {
@@ -326,6 +332,7 @@ describe('OptimizerRunsWorkspace', () => {
     });
 
     expect(document.body.textContent).toContain('Start run');
+    expect(document.body.textContent).toContain('No pair is explicitly allowed today');
     expect(document.body.textContent).toContain('running');
     expect(document.body.textContent).toContain('Completed pairs');
     expect(document.body.textContent).toContain('EURUSD');

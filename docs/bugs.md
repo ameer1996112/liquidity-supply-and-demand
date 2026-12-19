@@ -1,5 +1,17 @@
 # Bugs
 
+- 2026-12-19 | `src/api_dashboard.py` | A partial account list could make a valid zero for one account look like zero open positions across all accounts. Require an exact count of active, trading-enabled profiles and a distinct integer ID for each before requesting history or positions. `tests/api/test_api_dashboard_summary.py` covers truncation and recovery when only the omitted account has an open position.
+
+- 2026-12-19 | `src/api_dashboard.py` | Signals with a future close could enter P&L, counts and win rates early. Compare the UTC instant to the snapshot before aggregating. `tests/api/test_api_dashboard_summary.py` covers equivalent offsets, the exact close and mixed accounts.
+
+- 2026-12-19 | `src/api_dashboard.py`, `AggregateBar` and `AccountSummaryStrip` | A failed or partial position read could display zero. Return unavailable counts until the scoped result is complete. `tests/api/test_api_dashboard_summary.py` and `frontend/src/components/dashboard/AggregateBar.test.tsx` distinguish unknown, empty and populated results.
+
+- 2026-12-19 | `HealthScoreGauge.tsx` and `ChallengeMetrics.tsx` | Both components replaced the supplied consistency limit with zero. They now pass it through to the existing score helper and metric gauge. `frontend/src/components/prop-firm/consistencyLimit.test.tsx` covers positive, zero and omitted limits.
+
+- 2026-12-19 | `src/api_dashboard.py` | A zero USD result could fall through to a positive legacy amount and count as a win. The summary now prefers any finite reported USD value. Only absent or null USD allows legacy P&L. Empty or incomplete periods return unavailable. `tests/api/test_api_dashboard_summary.py` checks account and aggregate results, including a zero USD row with a conflicting legacy value of 25.
+
+- 2026-12-19 | `frontend/preview/app/fixtures.ts` and `SignalTable.tsx` | The 09:05 rejection appeared under Filtered and the 09:00 fill appeared under Open without a position snapshot. The preview now uses a single decision for each row, count, filter and inspector. `frontend/preview/app/decisions.test.tsx` checks both cases and prevents fill details leaking into a rejection. The production status mapping has separate regression coverage.
+
 - 2026-09-01 | `scripts/pinescript/SND_RD_5M_V3_RELEASE.pine` | A liquidity sweep and first zone engagement on the same 5-minute candle always became `SHADOW_AMBIGUOUS_SAME_BAR_ORDER`, even when price geometry proved that demand liquidity above the zone (or mirrored supply liquidity below it) had to be crossed before engagement | Allow the same-bar lifecycle only when the event candle opens beyond the liquidity level and the liquidity extreme lies strictly before the zone; keep every unprovable case fail-closed. Regression: `scripts/pinescript/tests/test_snd_same_bar_sweep_engagement_static.py`
 
 - 2026-06-18 | `scripts/pinescript/indicators/SND_Raw_RD_Forex_LAB.pine`, `scripts/pinescript/indicators/SND_Raw_RD_Forex_PROD.pine` | Debug-only hidden liquidity probing ran on every active invalidation pass, causing TradingView `RE10110` timeouts on heavier symbols like XAUUSD 5m | Gate the expensive origin liquidity probe behind the selected-time debug label window so normal chart execution does not scan hidden liquidity for every zone

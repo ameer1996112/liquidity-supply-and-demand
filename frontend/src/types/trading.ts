@@ -12,6 +12,7 @@ export type SignalActionType =
   | 'cancel';
 export type SignalStatus =
   | 'active' // Live trade
+  | 'open' // normalizeSignal lowercases the database value OPEN
   | 'closed' // Trade completed
   | 'filtered' // Pre-execution filter
   | 'symbol_blacklisted' // Worker-side symbol whitelist block, shown as filtered in UI
@@ -448,19 +449,23 @@ export interface AccountSummaryItem {
   account_type: 'funded' | 'evaluation' | 'personal'
   run_mode: 'LIVE' | 'PAPER'
   connection_status: 'connected' | 'error' | 'unknown'
-  pnl_today: number
-  pnl_total: number
-  positions_count: number
-  win_rate: number
-  trades_today: number
+  pnl_today: number | null
+  pnl_total: number | null
+  positions_count: number | null
+  win_rate: number | null
+  trades_today: number | null
+  trades_90d?: number | null
 }
 
 export interface DashboardSummary {
-  total_pnl_today: number
-  total_pnl_all_time: number
-  total_win_rate: number
-  total_active_positions: number
-  total_trades_today: number
+  total_pnl_today: number | null
+  /** Legacy API field covering the trailing 90 days. */
+  total_pnl_all_time: number | null
+  total_win_rate: number | null
+  total_active_positions: number | null
+  total_trades_today: number | null
+  /** Older summaries lack this count and cannot substantiate a 90-day result. */
+  total_trades_90d?: number | null
   max_drawdown_pct: number
   accounts: AccountSummaryItem[]
 }

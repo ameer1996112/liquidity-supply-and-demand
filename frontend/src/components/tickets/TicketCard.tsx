@@ -1,4 +1,3 @@
-import React from 'react';
 import { Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Ticket, TYPE_META, PRIORITY_META, relativeTime } from './types';

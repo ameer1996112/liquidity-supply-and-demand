@@ -13,13 +13,13 @@ import {
 import { cn } from '@/lib/utils';
 import { useTradingMode } from '@/providers/TradingModeProvider';
 import { useRiskStatus, useKillSwitchMutation } from '@/hooks/useRiskStatus';
-import { useAccountsComparison, useLiveBrokerBalance } from '@/hooks/useAccounts';
+import { useAccountsComparison } from '@/hooks/useAccounts';
 import { useDashboardSummary } from '@/hooks/useDashboardSummary';
+import { useConnectionHealth } from '@/hooks/useConnectionHealth';
 import { useSignalStats } from '@/hooks/useTradingSignals';
-import { useAccountStatus } from '@/hooks/usePositions';
+import { formatCurrency } from '@/lib/formatters';
 import {
   fetchReconcileStatus,
-  getApiUrl,
   type ReconcileStatusResponse,
 } from '@/lib/api';
 import {
@@ -135,42 +135,8 @@ function DualClock() {
   );
 }
 
-function formatRelativeTime(input: string | null | undefined): string {
-  if (!input) return 'never';
-  try {
-    const d = new Date(input);
-    const diff = Date.now() - d.getTime();
-    if (Number.isNaN(diff)) return 'unknown';
-    if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-    return d.toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return 'unknown';
-  }
-}
-
 function useSystemStatus() {
-  const { data: health } = useQuery({
-    queryKey: ['topbar-health'],
-    queryFn: async () => {
-      const base = getApiUrl();
-      if (!base) return { status: 'offline' as const };
-      const res = await fetch(`${base}/health`, {
-        signal: AbortSignal.timeout(3000),
-      });
-      if (!res.ok) return { status: 'offline' as const };
-      return res.json() as Promise<{
-        status: 'healthy' | 'degraded' | 'offline';
-      }>;
-    },
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
+  const { isConnected: isApiUp, status: healthStatus } = useConnectionHealth();
 
   const { data: reconcile } = useQuery<ReconcileStatusResponse>({
     queryKey: ['reconcile-status'],
@@ -179,18 +145,10 @@ function useSystemStatus() {
     staleTime: 30_000,
   });
 
-  const isApiUp = health?.status != null && health.status !== 'offline';
   const driftCounts =
     reconcile?.accounts?.map((a) => a.last_reconcile_drift_count ?? 0) ?? [];
   const maxDrift = driftCounts.length ? Math.max(...driftCounts) : 0;
   const hasDrift = maxDrift > 0;
-
-  const lastReconcileAt =
-    reconcile?.accounts
-      ?.map((a) => a.last_reconcile_time)
-      .filter((v): v is string => !!v)
-      .sort()
-      .slice(-1)[0] ?? null;
 
   const brokerOk =
     reconcile?.accounts && reconcile.accounts.length > 0
@@ -203,10 +161,9 @@ function useSystemStatus() {
 
   return {
     isApiUp,
-    healthStatus: health?.status ?? 'offline',
+    healthStatus,
     hasDrift,
     brokerOk,
-    lastReconcileAt,
   };
 }
 
@@ -263,35 +220,23 @@ export function TopBar() {
     useShellActions();
   const { data: accounts = [] } = useAccountsComparison();
   const { data: summary } = useDashboardSummary();
-  const { data: liveBroker } = useLiveBrokerBalance();
-  const { data: accountStatus } = useAccountStatus();
-  const { isApiUp, healthStatus, hasDrift, brokerOk, lastReconcileAt } =
+  const { isApiUp, healthStatus, hasDrift, brokerOk } =
     useSystemStatus();
-
-  const [selectedAccountName, setSelectedAccountName] = useState<string | null>(
-    null
-  );
 
   const activeTradingAccounts = useMemo(
     () => accounts.filter((account) => !account.is_archived),
     [accounts]
   );
 
-  const hasMultipleTradingAccounts = activeTradingAccounts.length > 1;
-
-  const todayPnlFromStats =
-    mode === 'PAPER'
-      ? stats?.paper_daily_pnl ?? stats?.paper_pnl_24h
-      : stats?.live_daily_pnl ?? stats?.live_pnl_24h;
-
-  const todayPnl = resolveTopBarTodayPnl({
-    selectedAccountName,
+  const report = resolveTopBarTodayPnl({
+    selectedAccountName: null,
     summary,
     activeTradingAccounts,
-    todayPnlFromStats,
-    riskDailyPnl: risk?.live_daily_pnl ?? risk?.daily_pnl ?? null,
+    mode,
+    stats,
+    risk,
   });
-
+  const todayPnl = report?.value;
   const todayPnlColor =
     todayPnl == null
       ? 'text-[var(--to-text-secondary)]'
@@ -381,24 +326,14 @@ export function TopBar() {
           </span>
         </div>
 
-        {/* Global / Account Selector & Financials */}
-        <div className='hidden lg:flex items-center bg-[#09090b] border border-white/5 rounded-xl shadow-inner overflow-hidden shrink-0 whitespace-nowrap'>
-          {hasMultipleTradingAccounts && (
-            <div className='flex items-center bg-white/[0.02] p-1 border-r border-white/5'>
-              <button
-                type='button'
-                onClick={() => setSelectedAccountName(null)}
-                className={cn(
-                  'rounded-md px-3 py-1.5 text-[10px] uppercase font-bold tracking-widest transition-all',
-                  selectedAccountName === null
-                    ? 'bg-white/10 text-white shadow-sm'
-                    : 'text-[var(--to-text-dim)] hover:text-[var(--to-text-secondary)]'
-                )}
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                Global
-              </button>
-            </div>
+        <div
+          className='hidden lg:flex items-center bg-[#09090b] border border-white/5 rounded-xl shadow-inner overflow-hidden shrink-0 whitespace-nowrap'
+          title={report ? `Today · USD · ${report.scope} · ${report.source}` : 'Daily P&L unavailable'}
+        >
+          {report && (
+            <span className='max-w-32 truncate border-r border-white/5 px-2 font-mono text-[10px] text-[var(--to-text-secondary)]'>
+              {report.scope}
+            </span>
           )}
 
           {/* Metrics block */}
@@ -408,7 +343,7 @@ export function TopBar() {
           >
             <div className='flex flex-col items-end justify-center'>
               <span className='text-[9px] text-[var(--to-text-dim)] uppercase tracking-widest leading-none mb-1'>
-                Today
+                P&amp;L today · USD
               </span>
               <span
                 className={cn(
@@ -416,11 +351,8 @@ export function TopBar() {
                   todayPnlColor
                 )}
               >
-                {todayPnl != null
-                  ? `${todayPnl >= 0 ? '+' : ''}$${Math.abs(todayPnl).toFixed(
-                      2
-                    )}`
-                  : '—'}
+                {formatCurrency(todayPnl, { signed: true, empty: 'Unavailable' })}
+                {report && <span className='sr-only'> {report.source}</span>}
               </span>
             </div>
           </div>

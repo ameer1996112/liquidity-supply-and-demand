@@ -1,0 +1,73 @@
+name: Synthetic dashboard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Dashboard API, frontend and browser
+    if: github.event.number == 101 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the public PR head and record both revisions
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          # The checkout action traverses unrelated gitlinks without .gitmodules entries.
+          # Fetch anonymously and materialize just the verification and application paths.
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git sparse-checkout set --cone .github/ci config src tests/api frontend
+          git fetch --depth=1 --filter=blob:none --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+          git checkout --detach --no-recurse-submodules FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          mkdir "$RUNNER_TEMP/dashboard"
+          printf 'Head %s\nBase %s\n' "$HEAD_SHA" "$BASE_SHA" | tee "$RUNNER_TEMP/dashboard/revision.txt"
+          cat "$RUNNER_TEMP/dashboard/revision.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install existing test dependencies before network isolation
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check \
+            --only-binary=:all: --require-hashes -r .github/ci/dashboard-py312.txt
+          "$RUNNER_TEMP/venv/bin/python" -m pip check
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run dashboard checks in a loopback-only network namespace
+        run: |
+          # Only namespace setup runs as root. Drop privileges and the runner environment
+          # before executing any repository code, including builds and browser checks.
+          sudo -n /usr/bin/unshare --net /bin/sh -ec '
+            /usr/sbin/ip link set lo up
+            exec /usr/bin/setpriv --reuid "$1" --regid "$2" --clear-groups \
+              /usr/bin/env -i HOME="$3" PATH="$4" CI=true LANG=C.UTF-8 \
+              /bin/bash .github/ci/check-dashboard.sh "$5"
+          ' sh "$(id -u)" "$(id -g)" "$HOME" "$RUNNER_TEMP/venv/bin:$PATH" "$RUNNER_TEMP/dashboard"
+          cat "$RUNNER_TEMP/dashboard/checks.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save only synthetic verification evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-dashboard-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/dashboard/*.txt
+            ${{ runner.temp }}/dashboard/*.xml
+            ${{ runner.temp }}/dashboard/*.png
+          if-no-files-found: error
+          retention-days: 7

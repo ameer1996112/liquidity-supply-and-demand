@@ -7,7 +7,6 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
-  ShieldOff,
   TrendingDown,
   Zap,
   Brain,

@@ -1,8 +1,12 @@
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, afterAll, describe, expect, it, vi } from 'vitest';
 
 import { RiskRulesPanel } from '../RiskRulesPanel';
+
+// The API client resolves its base when the module loads. All requests remain mocked.
+vi.hoisted(() => { vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:8000'); });
+afterAll(() => { vi.unstubAllEnvs(); });
 
 function mockJsonResponse(body: unknown) {
   return {
@@ -113,6 +117,7 @@ describe('RiskRulesPanel', () => {
       'http://localhost:8000/api/rules/symbols',
       expect.objectContaining({
         method: 'POST',
+        body: expect.stringContaining('"symbol":"XAUUSD"'),
       })
     );
   });

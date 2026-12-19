@@ -197,7 +197,7 @@ function TradingModeToggle({ collapsed }: { collapsed: boolean }) {
           className='mb-1.5 text-[9px] uppercase tracking-[0.2em] text-[var(--to-text-dim)]'
           style={{ fontFamily: 'var(--font-mono)' }}
         >
-          Mode
+          Execution mode
         </div>
         <div className='flex gap-1'>
           {MODES.map((m) => {
@@ -207,6 +207,7 @@ function TradingModeToggle({ collapsed }: { collapsed: boolean }) {
             return (
               <button
                 key={m}
+                aria-pressed={isActive}
                 disabled={isSaving}
                 onClick={() => handleModeClick(m)}
                 className={cn(
@@ -238,7 +239,7 @@ function TradingModeToggle({ collapsed }: { collapsed: boolean }) {
 
 
 /** Small connection status pill shown at the bottom of the sidebar. */
-function ConnectionPill() {
+function ApiHealthPill() {
   const { status } = useConnectionHealth();
   const isHealthy = status === 'healthy';
   const isDegraded = status === 'degraded';
@@ -259,7 +260,7 @@ function ConnectionPill() {
         className='text-[10px] font-medium text-[var(--to-text-dim)]'
         style={{ fontFamily: 'var(--font-mono)' }}
       >
-        {isHealthy ? 'Connected' : isDegraded ? 'Degraded' : 'Offline'}
+        API {isHealthy ? 'connected' : isDegraded ? 'degraded' : 'offline'}
       </span>
     </div>
   );
@@ -304,11 +305,10 @@ export function Sidebar() {
                   TradeOps
                 </span>
                 <span
-                  suppressHydrationWarning
                   className='text-[9px] uppercase tracking-[0.2em] text-[var(--to-text-dim)]'
                   style={{ fontFamily: 'var(--font-mono)' }}
                 >
-                  5M · LIVE
+                  Trading workspace
                 </span>
               </div>
             </div>
@@ -400,7 +400,7 @@ export function Sidebar() {
           {/* Trading mode toggle */}
           <TradingModeToggle collapsed={isCollapsed} />
           {/* Connection status pill */}
-          {!isCollapsed && <ConnectionPill />}
+          {!isCollapsed && <ApiHealthPill />}
 
           <button
             onClick={toggleCollapse}

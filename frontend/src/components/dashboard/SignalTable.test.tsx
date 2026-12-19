@@ -1,12 +1,12 @@
 /** @vitest-environment jsdom */
 
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignalTable } from './SignalTable';
 import type { TradingSignal } from '@/types/trading';
 import type { ActivePosition } from '@/hooks/usePositions';
-import { useState } from 'react';
+import type { SignalDecision } from './signalDecision';
 
 const signals: TradingSignal[] = [
   {
@@ -51,6 +51,7 @@ describe('SignalTable', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -58,7 +59,29 @@ describe('SignalTable', () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
     container.remove();
+  });
+
+  it('separates filtering from unavailable evidence in a local dataset', () => {
+    const select = vi.fn();
+    const examples: SignalDecision[] = [
+      { id: 'missing', symbol: 'EUR/USD', created_at: signals[0].created_at, side: 'buy', outcome: 'unavailable' },
+      { id: 'filtered', symbol: 'EUR/USD', created_at: signals[1].created_at, side: 'sell', outcome: 'filtered', reason: 'Filtered before execution' },
+    ];
+    act(() => root.render(<SignalTable view='decisions' signals={examples} onSelectSignal={select} />));
+    expect(container.textContent).toContain('Evidence unavailable');
+    expect(container.textContent).not.toMatch(/\$0|\bOPEN\b|0\.00000/);
+    const filters = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-pressed]'));
+    const filtered = filters.find((button) => button.textContent === 'Filtered1');
+    expect(filtered).toBeTruthy();
+    act(() => filtered?.click());
+    expect(container.querySelectorAll('[data-signal-id]')).toHaveLength(1);
+    expect(container.querySelector('[data-signal-id]')?.textContent).toContain('Filtered before execution');
+    expect(filters.find((button) => button.textContent === 'Rejected0')).toBeTruthy();
+    act(() => root.render(<SignalTable view='decisions' signals={[]} onSelectSignal={select} />));
+    expect(container.textContent).toContain('No signal examples available');
+    expect(container.textContent).not.toContain('Waiting');
   });
 
   it('renders strategy badges and filters rows by strategy', () => {
@@ -138,6 +161,27 @@ describe('SignalTable', () => {
     expect(container.textContent).toContain('GBPNZD');
     expect(container.textContent).toContain('FILTERED');
     expect(container.textContent).not.toContain('GBPUSD');
+  });
+
+  it('keeps legacy executed signals in Open and AI vetoes in Rejected', () => {
+    act(() => root.render(
+      <SignalTable signals={[
+        { ...signals[0], status: 'executed' },
+        { ...signals[1], status: 'ai_rejected' },
+        signals[2],
+      ]} />,
+    ));
+    const select = (label: string) => {
+      const button = Array.from(container.querySelectorAll('button')).find(
+        (item) => item.textContent?.startsWith(label),
+      );
+      expect(button?.textContent).toContain('1');
+      act(() => button?.click());
+      return Array.from(container.querySelectorAll<HTMLElement>('[data-signal-id]'), (row) => row.dataset.signalId);
+    };
+    expect(select('Open')).toEqual(['sig-1']);
+    expect(select('Rejected')).toEqual(['sig-2']);
+    expect(select('Filtered')).toEqual(['sig-3']);
   });
 
   it('shows pending council placeholders as processing, not skipped', () => {

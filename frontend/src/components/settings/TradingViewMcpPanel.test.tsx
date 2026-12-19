@@ -5,8 +5,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TradingViewMcpPanel } from './TradingViewMcpPanel';
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 vi.mock('@/lib/api', () => ({
   fetchTradingViewMcpConfig: vi.fn(),
   patchTradingViewMcpConfig: vi.fn(),
@@ -18,6 +16,7 @@ describe('TradingViewMcpPanel', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -28,6 +27,7 @@ describe('TradingViewMcpPanel', () => {
       root.unmount();
     });
     container.remove();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 

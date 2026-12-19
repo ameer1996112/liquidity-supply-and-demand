@@ -12,11 +12,7 @@ import {
   Activity,
   Shield,
   Pause,
-  Calendar,
-  Settings,
   Trash2,
-  Wifi,
-  WifiOff,
   Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';

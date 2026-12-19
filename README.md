@@ -37,21 +37,39 @@ trading/
 
 ### Local synthetic dashboard (macOS)
 
-With Node.js 20.9 or newer, run `npm --prefix frontend ci` once to install the
-locked frontend dependencies. From the repository root, launch the preview:
+Use Node.js 20.9 or newer and the locked frontend dependencies. If those
+dependencies are missing, install them once with `npm --prefix frontend ci`.
+From the repository root, start the local research workspace with one command.
 
 ```sh
 sh frontend/preview/run.sh
 ```
 
-Open `http://127.0.0.1:3000` and select a row in **Latest Signals**. The two
-bundled EUR/USD 5-minute examples show a simulated fill and a rejection with
-its reason and no fill. The same values and IDs appear after reload. Evidence
-absent from the fixtures is unavailable.
+Open the loopback URL printed in the terminal. The preview uses port 3000
+when available or picks a free port. Pass `--port 3481` to choose a port.
+Press Ctrl+C to stop. After dependency setup the preview builds and runs
+offline. It needs no credentials, database, broker, worker or cloud services.
+The original backend and client setup below is separate.
 
-After setup the command builds and serves the preview offline. It binds to
-loopback and uses a separate frontend entry point that reads bundled fixtures.
-No service configuration or credentials are required. Press Ctrl+C to stop it.
+**Dashboard** is the only research destination. Select a row in **Latest
+Signals** to open the **Signal Inspector**. The bundled EUR/USD 5-minute
+examples keep the same IDs, prices and UTC times across reloads.
+
+- **Filled** shows the 09:00 simulated entry. It supplies no later position
+  snapshot, so **Open** and **Closed** both report unavailable evidence.
+- **Rejected** shows the 09:05 decision with its reason and no fill.
+  **Filtered** contains no examples.
+
+Expand **Why?** for evidence limits. A chart requires an approved local set
+of five-minute EUR/USD OHLC candles with source metadata and UTC timestamps
+aligned to these signals. Performance metrics require account or simulation
+scope, currency, exits, costs and equity history. Neither is generated here.
+
+Run the focused regression suite from `frontend/`.
+
+```sh
+./node_modules/.bin/vitest run preview/app src/components/dashboard src/components/layout/topBarTodayPnl.test.ts
+```
 
 ### Backend Setup
 ```bash
