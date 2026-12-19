@@ -43,6 +43,7 @@ interface SignalTableProps {
   councilMap?: Record<string, CouncilSummary>;
   brokerMap?: Record<string, ActivePosition>;
   onSelectSignal?: (signal: TradingSignal) => void;
+  timeDisplay?: 'relative' | 'utc';
   maxRows?: number;
   className?: string;
   accountFilter?: string;
@@ -335,6 +336,7 @@ interface SignalBlotterRowProps {
   broker?: ActivePosition;
   council?: CouncilSummary;
   onSelect?: (signal: TradingSignal) => void;
+  timeDisplay: 'relative' | 'utc';
 }
 
 function PriceCell({
@@ -360,7 +362,7 @@ function PriceCell({
   );
 }
 
-function SignalBlotterRow({ signal, broker, council, onSelect }: SignalBlotterRowProps) {
+function SignalBlotterRow({ signal, broker, council, onSelect, timeDisplay }: SignalBlotterRowProps) {
   const entry = signal.entry ?? signal.price;
   const sl = signal.sl ?? signal.stop_loss;
   const tp = signal.tp ?? signal.take_profit;
@@ -381,6 +383,7 @@ function SignalBlotterRow({ signal, broker, council, onSelect }: SignalBlotterRo
   return (
     <button
       type='button'
+      data-signal-id={signal.id}
       className={cn(
         'group grid items-center border-b border-[var(--to-border)]/40 px-3 py-2 text-left transition-colors duration-150',
         SIGNAL_TABLE_WIDTH,
@@ -395,9 +398,9 @@ function SignalBlotterRow({ signal, broker, council, onSelect }: SignalBlotterRo
     >
       <span
         className='inline-flex w-fit items-center rounded border border-[var(--to-border)]/45 bg-black/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--to-text-secondary)]'
-        title={new Date(signal.created_at).toLocaleString()}
+        title={timeDisplay === 'utc' ? signal.created_at : new Date(signal.created_at).toLocaleString()}
       >
-        {relativeTime(signal.created_at)}
+        {timeDisplay === 'utc' ? `${signal.created_at.slice(11, 16)} UTC` : relativeTime(signal.created_at)}
       </span>
 
       <div className='flex min-w-0 flex-col gap-0.5'>
@@ -603,6 +606,7 @@ export function SignalTable({
   councilMap = {},
   brokerMap = {},
   onSelectSignal,
+  timeDisplay = 'relative',
   maxRows = 100,
   className,
   accountFilter,
@@ -839,6 +843,7 @@ export function SignalTable({
                   broker={brokerMap[String(signal.id)]}
                   council={councilMap[String(signal.id)]}
                   onSelect={onSelectSignal}
+                  timeDisplay={timeDisplay}
                 />
               ))}
             </div>

@@ -35,6 +35,24 @@ trading/
 
 ## Quick Start
 
+### Local synthetic dashboard (macOS)
+
+With Node.js 20.9 or newer, run `npm --prefix frontend ci` once to install the
+locked frontend dependencies. From the repository root, launch the preview:
+
+```sh
+sh frontend/preview/run.sh
+```
+
+Open `http://127.0.0.1:3000` and select a row in **Latest Signals**. The two
+bundled EUR/USD 5-minute examples show a simulated fill and a rejection with
+its reason and no fill. The same values and IDs appear after reload. Evidence
+absent from the fixtures is unavailable.
+
+After setup the command builds and serves the preview offline. It binds to
+loopback and uses a separate frontend entry point that reads bundled fixtures.
+No service configuration or credentials are required. Press Ctrl+C to stop it.
+
 ### Backend Setup
 ```bash
 cd backend

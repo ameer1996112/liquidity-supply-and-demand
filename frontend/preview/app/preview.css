@@ -1,0 +1,4 @@
+@import "../../src/app/globals.css";
+
+/* Tailwind's preview project root is separate from the shared dashboard components. */
+@source "../../src";
