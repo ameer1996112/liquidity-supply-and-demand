@@ -219,6 +219,7 @@ export default function DashboardPage() {
         <OpenPositionsTable
           positions={dashboardPositions}
           isLoading={positionsLoading && dashboardPositions.length === 0 && !positionsError}
+          isError={positionsError}
           isFallback={usingSignalFallback}
         />
 
