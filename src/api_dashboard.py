@@ -139,26 +139,32 @@ async def get_dashboard_summary() -> DashboardSummary:
     from src.adapters.supabase_api import is_supabase_connection_error, reset_api_supabase
     sb = _get_supabase()
 
-    profiles: list = []
+    profiles: list[dict] = []
+    active_profile_ids: set[int] = set()
     signals: list[dict] | None = None
     position_counts: Counter[int] | None = None
 
     # 1. Fetch trading-enabled broker profiles only
     try:
-        profiles_resp = sb.table("broker_profiles").select(
-            "id, name, evaluation_mode, evaluation_phase, run_mode, connection_status,"
-            "is_active, selected_for_trading"
-        ).execute()
-        profiles = [
-            profile for profile in (profiles_resp.data or [])
-            if profile.get("is_active", True) and profile.get("selected_for_trading") is True
-        ]
+        profiles_resp = (
+            sb.table("broker_profiles")
+            .select("id, name, evaluation_mode, evaluation_phase, run_mode, connection_status", count="exact")
+            .eq("is_active", True)
+            .eq("selected_for_trading", True)
+            .execute()
+        )
+        # Complete signal reads for a subset cannot establish portfolio totals.
+        rows = profiles_resp.data
+        profile_ids = {row["id"] for row in (rows or []) if type(row.get("id")) is int}
+        if isinstance(rows, list) and profiles_resp.count == len(rows) == len(profile_ids):
+            profiles = rows
+            active_profile_ids = profile_ids
+        else:
+            logger.warning("dashboard/summary: incomplete broker profile discovery")
     except Exception as exc:
         if is_supabase_connection_error(exc):
             reset_api_supabase()
         logger.warning("dashboard/summary: failed to fetch broker profiles: %s", exc)
-
-    active_profile_ids = {profile["id"] for profile in profiles if profile.get("id") is not None}
 
     # 2. Fetch closed signals for PnL stats (last 90 days)
     now = datetime.now(timezone.utc)

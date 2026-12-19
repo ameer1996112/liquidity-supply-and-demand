@@ -27,6 +27,17 @@ def signal(**fields: object) -> dict:
     }
 
 
+def profile(pid: int) -> dict:
+    return {"id": pid, "name": f"Example {pid}", "is_active": True, "selected_for_trading": True}
+
+
+@pytest.fixture
+def profile_query() -> Mock:
+    query = Mock()
+    query.eq.return_value = query
+    return query
+
+
 @pytest.fixture
 def history() -> Mock:
     query = Mock()
@@ -52,7 +63,9 @@ def dashboard_db(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.fixture
-def report(monkeypatch: pytest.MonkeyPatch, dashboard_db: Mock, history: Mock, positions: Mock) -> Report:
+def report(
+    monkeypatch: pytest.MonkeyPatch, dashboard_db: Mock, profile_query: Mock, history: Mock, positions: Mock,
+) -> Report:
     """Run the real summary handler against synthetic query results only."""
     clock = Mock(wraps=datetime)
     monkeypatch.setattr(dashboard, "datetime", clock)
@@ -65,22 +78,73 @@ def report(monkeypatch: pytest.MonkeyPatch, dashboard_db: Mock, history: Mock, p
         now: datetime = NOW,
     ) -> dashboard.DashboardSummary:
         clock.now.return_value = now
-        profiles = [
-            {"id": i, "name": f"Example {i}", "selected_for_trading": True}
-            for i in range(1, accounts + 1)
-        ]
-        profiles.append({"id": 99, "name": "Excluded", "selected_for_trading": False})
+        profiles = [profile(i) for i in range(1, accounts + 1)]
         history.execute.side_effect = None
         if isinstance(rows, Exception):
             history.execute.side_effect = rows
         else:
             history.execute.return_value = SimpleNamespace(data=rows, count=len(rows) if count is None else count)
-        profile_query = Mock()
-        profile_query.execute.return_value = SimpleNamespace(data=profiles)
+        profile_query.execute.return_value = SimpleNamespace(data=profiles, count=len(profiles))
         dashboard_db.table.return_value.select.side_effect = [profile_query, history, positions]
         return asyncio.run(dashboard.get_dashboard_summary())
 
     return run
+
+
+def test_discovery_requests_an_exact_enabled_profile_count(
+    report: Report, dashboard_db: Mock, profile_query: Mock,
+) -> None:
+    report([])
+    dashboard_db.table.assert_any_call("broker_profiles")
+    assert dashboard_db.table.return_value.select.call_args_list[0].kwargs.get("count") == "exact"
+    profile_query.eq.assert_any_call("is_active", True)
+    profile_query.eq.assert_any_call("selected_for_trading", True)
+
+
+def test_truncated_discovery_cannot_report_a_subset_as_the_portfolio(
+    report: Report, profile_query: Mock, history: Mock, positions: Mock,
+) -> None:
+    # Only the omitted second account has an open position.
+    profile_query.execute.side_effect = [
+        SimpleNamespace(data=[profile(1)], count=2),
+        SimpleNamespace(data=[profile(1), profile(2)], count=2),
+    ]
+    partial = report([signal(pnl_usd=25)])
+    assert partial.total_active_positions is None
+    assert partial.total_pnl_today is partial.total_pnl_all_time is partial.total_win_rate is None
+    assert partial.total_trades_today is partial.total_trades_90d is None
+    assert partial.accounts == []
+    history.execute.assert_not_called()
+    positions.execute.assert_not_called()
+
+    positions.execute.return_value = SimpleNamespace(data=[{"broker_profile_id": 2}], count=1)
+    complete = report([signal(pnl_usd=25)])
+    assert [account.positions_count for account in complete.accounts] == [0, 1]
+    assert complete.total_active_positions == 1
+    assert (complete.total_pnl_today, complete.total_pnl_all_time, complete.total_win_rate) == (25, 25, 100)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(SimpleNamespace(data=[profile(1)], count=None), id="missing-count"),
+        pytest.param(SimpleNamespace(data=[profile(1)], count=0), id="wrong-count"),
+        pytest.param(SimpleNamespace(data=[profile(1), profile(1)], count=2), id="duplicate-id"),
+        pytest.param(SimpleNamespace(data=[profile(1), {**profile(2), "id": None}], count=2), id="missing-id"),
+        pytest.param(SimpleNamespace(data=[{**profile(1), "id": True}], count=1), id="invalid-id"),
+        pytest.param(SimpleNamespace(data=None, count=0), id="missing-data"),
+        pytest.param(RuntimeError("profile read unavailable"), id="failed"),
+    ],
+)
+def test_unverified_discovery_withholds_counts_and_pnl(
+    report: Report, profile_query: Mock, dashboard_db: Mock, response: SimpleNamespace | Exception,
+) -> None:
+    profile_query.execute.side_effect = [response]
+    summary = report([signal(pnl_usd=0)])
+    assert summary.accounts == []
+    assert summary.total_active_positions is summary.total_trades_today is summary.total_trades_90d is None
+    assert summary.total_pnl_today is summary.total_pnl_all_time is summary.total_win_rate is None
+    dashboard_db.table.assert_called_once_with("broker_profiles")
 
 
 def test_history_is_bounded_by_creation_time_and_enabled_profiles(report: Report, history: Mock) -> None:
@@ -233,11 +297,12 @@ def test_truncated_history_is_not_a_complete_result(report: Report) -> None:
     assert summary.accounts[0].pnl_total is None
 
 
-def test_no_enabled_accounts_returns_no_performance(report: Report) -> None:
+def test_no_enabled_accounts_returns_no_performance(report: Report, dashboard_db: Mock) -> None:
     summary = report([], accounts=0)
     assert summary.accounts == []
     assert summary.total_pnl_today is summary.total_pnl_all_time is summary.total_win_rate is None
     assert summary.total_active_positions is None
+    dashboard_db.table.assert_called_once_with("broker_profiles")
 
 
 @pytest.mark.parametrize(

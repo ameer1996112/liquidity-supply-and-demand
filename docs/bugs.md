@@ -1,5 +1,7 @@
 # Bugs
 
+- 2026-12-19 | `src/api_dashboard.py` | A partial account list could make a valid zero for one account look like zero open positions across all accounts. Require an exact count of active, trading-enabled profiles and a distinct integer ID for each before requesting history or positions. `tests/api/test_api_dashboard_summary.py` covers truncation and recovery when only the omitted account has an open position.
+
 - 2026-12-19 | `src/api_dashboard.py` | Signals with a future close could enter P&L, counts and win rates early. Compare the UTC instant to the snapshot before aggregating. `tests/api/test_api_dashboard_summary.py` covers equivalent offsets, the exact close and mixed accounts.
 
 - 2026-12-19 | `src/api_dashboard.py`, `AggregateBar` and `AccountSummaryStrip` | A failed or partial position read could display zero. Return unavailable counts until the scoped result is complete. `tests/api/test_api_dashboard_summary.py` and `frontend/src/components/dashboard/AggregateBar.test.tsx` distinguish unknown, empty and populated results.
