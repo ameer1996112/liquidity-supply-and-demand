@@ -1,6 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { dashboardMetrics } from '@/domain/metrics/dashboardMetrics'
+import { formatCurrency, formatPercent } from '@/lib/formatters'
 import type { AccountSummaryItem } from '@/types/trading'
 
 interface Props {
@@ -45,8 +47,9 @@ function LiveDot({ status, runMode }: { status: string; runMode: string }) {
 function AccountCard({ account }: { account: AccountSummaryItem }) {
   const router = useRouter()
   const accentColor = ACCOUNT_TYPE_COLORS[account.account_type] || 'var(--acct-personal)'
-  const pnlColor = account.pnl_today >= 0 ? 'var(--positive)' : 'var(--negative)'
-  const pnlSign = account.pnl_today >= 0 ? '+' : ''
+  const metrics = dashboardMetrics(account)
+  const today = metrics?.pnlToday
+  const pnlColor = today == null || today === 0 ? 'var(--text-muted)' : today > 0 ? 'var(--positive)' : 'var(--negative)'
 
   return (
     <div
@@ -112,7 +115,7 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
       </div>
 
       {/* PnL Today */}
-      <div style={{ marginBottom: 8 }}>
+      <div style={{ marginBottom: 8 }} title="Dashboard API · UTC close or creation day · realized/unrealized split unavailable">
         <div
           style={{
             fontSize: 10,
@@ -121,7 +124,7 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
             fontFamily: 'var(--font-display)',
           }}
         >
-          Today
+          Today · USD
         </div>
         <div
           style={{
@@ -132,7 +135,7 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
             letterSpacing: '-0.02em',
           }}
         >
-          {pnlSign}${Math.abs(account.pnl_today).toFixed(2)}
+          {formatCurrency(today, { signed: true, empty: 'Unavailable' })}
         </div>
       </div>
 
@@ -148,10 +151,10 @@ function AccountCard({ account }: { account: AccountSummaryItem }) {
         </div>
         <div>
           <div style={{ fontSize: 9, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
-            Win Rate
+            90d Win Rate
           </div>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>
-            {account.win_rate}%
+            {formatPercent(metrics?.winRate90d, { empty: 'Unavailable' })}
           </div>
         </div>
         <div>

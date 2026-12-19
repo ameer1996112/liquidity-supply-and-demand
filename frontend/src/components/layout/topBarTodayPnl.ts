@@ -1,3 +1,4 @@
+import { dashboardMetrics } from '@/domain/metrics/dashboardMetrics';
 import type { DashboardSummary, SignalStats, TradingMode } from '@/types/trading';
 
 type AccountPnlSource = {
@@ -36,14 +37,17 @@ export function resolveTopBarTodayPnl({
   stats,
   risk,
 }: ResolveTopBarTodayPnlArgs): TodayPnl | null {
-  const selected = summary?.accounts.find((account) => account.name === selectedAccountName);
-  const summaryValue = selectedAccountName ? selected?.pnl_today : summary?.total_pnl_today;
-  const trades = selectedAccountName ? selected?.trades_today : summary?.total_trades_today;
-  if (trades != null && trades > 0 && summaryValue != null && Number.isFinite(summaryValue)) {
+  const report = selectedAccountName
+    ? summary?.accounts.find((account) => account.name === selectedAccountName)
+    : summary;
+  // An explicit unavailable result for this scope must not become another source's P&L.
+  if (report) {
+    const summaryValue = dashboardMetrics(report)?.pnlToday;
+    if (summaryValue == null) return null;
     return {
       value: summaryValue,
       scope: selectedAccountName ?? 'Trading-enabled accounts',
-      source: 'Dashboard API · closed and executed signals · realized/unrealized split unavailable',
+      source: 'Dashboard API · UTC close or creation day · closed and executed signals created in the last 90 days · realized/unrealized split unavailable',
     };
   }
 

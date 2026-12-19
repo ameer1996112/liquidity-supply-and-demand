@@ -3,6 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { resolveTopBarTodayPnl } from './topBarTodayPnl';
 
 describe('resolveTopBarTodayPnl', () => {
+  it('keeps unavailable dashboard results distinct from secondary daily figures', () => {
+    const summary = {
+      total_pnl_today: null, total_pnl_all_time: null, total_win_rate: null,
+      total_active_positions: 0, total_trades_today: 1, total_trades_90d: 1, max_drawdown_pct: 0,
+      accounts: [{
+        id: 1, name: 'Example', account_type: 'personal' as const, run_mode: 'PAPER' as const,
+        connection_status: 'unknown' as const, pnl_today: null, pnl_total: null,
+        positions_count: 0, win_rate: null, trades_today: 1, trades_90d: 1,
+      }],
+    };
+    const args = {
+      mode: 'PAPER' as const, summary,
+      activeTradingAccounts: [{ account_name: 'Example', daily_pnl: 25 }],
+      stats: { paper_daily_pnl: 25, pnl_source: 'signal_records' as const },
+      risk: { paper_daily_pnl: 25 },
+    };
+    for (const selectedAccountName of [null, 'Example']) {
+      expect(resolveTopBarTodayPnl({ ...args, selectedAccountName })).toBeNull();
+      const known = {
+        ...summary, total_pnl_today: 0, accounts: [{ ...summary.accounts[0], pnl_today: 0 }],
+      };
+      expect(resolveTopBarTodayPnl({ ...args, selectedAccountName, summary: known })?.value).toBe(0);
+    }
+  });
+
   it('requires evidence for a zero dashboard total and keeps a documented break-even day', () => {
     const input = {
       mode: 'PAPER' as const,
@@ -10,7 +35,7 @@ describe('resolveTopBarTodayPnl', () => {
       activeTradingAccounts: [],
       summary: {
         total_pnl_today: 0, total_pnl_all_time: 0, total_win_rate: 0, total_active_positions: 0,
-        total_trades_today: 0, max_drawdown_pct: 0, accounts: [],
+        total_trades_today: 0, total_trades_90d: 2, max_drawdown_pct: 0, accounts: [],
       },
     };
     expect(resolveTopBarTodayPnl(input)).toBeNull();
@@ -18,6 +43,12 @@ describe('resolveTopBarTodayPnl', () => {
       ...input,
       summary: { ...input.summary, total_trades_today: 2 },
     })?.value).toBe(0);
+    expect(resolveTopBarTodayPnl({
+      ...input, summary: { ...input.summary, total_pnl_today: 25, total_trades_today: 1, total_trades_90d: undefined },
+    })).toBeNull();
+    expect(resolveTopBarTodayPnl({
+      ...input, summary: { ...input.summary, total_pnl_today: 5, total_trades_today: 1, total_pnl_all_time: null },
+    })?.value).toBe(5);
   });
 
   it('keeps paper, live and dry-run daily fallback evidence separate', () => {
@@ -76,6 +107,7 @@ describe('resolveTopBarTodayPnl', () => {
         total_win_rate: 27.8,
         total_active_positions: 0,
         total_trades_today: 2,
+        total_trades_90d: 18,
         max_drawdown_pct: 0,
         accounts: [],
       },
@@ -101,6 +133,7 @@ describe('resolveTopBarTodayPnl', () => {
         total_win_rate: 27.8,
         total_active_positions: 0,
         total_trades_today: 2,
+        total_trades_90d: 18,
         max_drawdown_pct: 0,
         accounts: [
           {
@@ -114,6 +147,7 @@ describe('resolveTopBarTodayPnl', () => {
             positions_count: 0,
             win_rate: 28.6,
             trades_today: 1,
+            trades_90d: 7,
           },
           {
             id: 10,
@@ -126,6 +160,7 @@ describe('resolveTopBarTodayPnl', () => {
             positions_count: 0,
             win_rate: 0,
             trades_today: 1,
+            trades_90d: 11,
           },
         ],
       },

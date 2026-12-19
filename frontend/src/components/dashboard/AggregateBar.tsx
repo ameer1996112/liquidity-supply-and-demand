@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { Radio, Wifi, WifiOff } from 'lucide-react';
+import { dashboardMetrics } from '@/domain/metrics/dashboardMetrics';
 import type { DashboardSummary } from '@/types/trading';
 import { formatCurrency, formatPercent } from '@/lib/formatters';
 
@@ -12,20 +13,12 @@ interface AggregateBarProps {
 }
 
 export function AggregateBar({ summary, isLoading, isConnected }: AggregateBarProps) {
-  // The dashboard endpoint limits this legacy field to the last 90 days.
-  const totalPnl = summary?.total_pnl_all_time;
   const accounts = summary?.accounts;
   const connectedCount = accounts?.filter(a => a.connection_status === 'connected').length;
   const pending = isLoading ? '…' : 'Unavailable';
   const hasAccounts = !isLoading && accounts != null && accounts.length > 0;
-  // An empty query and a break-even period can both return zero. The response
-  // has no 90-day sample size, so require some signal evidence before reporting.
-  const hasResults = hasAccounts && summary != null && (
-    summary.total_trades_today > 0 ||
-    summary.total_win_rate > 0 ||
-    accounts.some((account) => Number.isFinite(account.pnl_total) && account.pnl_total !== 0)
-  );
-  const hasPnl = hasResults && totalPnl != null && Number.isFinite(totalPnl);
+  const metrics = hasAccounts ? dashboardMetrics(summary) : null;
+  const totalPnl = metrics?.pnl90d;
 
   return (
     <div
@@ -62,10 +55,10 @@ export function AggregateBar({ summary, isLoading, isConnected }: AggregateBarPr
           <span
             className={cn(
               'font-bold tabular-nums',
-              !hasPnl || totalPnl === 0 ? 'text-[var(--to-text-secondary)]' : totalPnl > 0 ? 'text-[var(--to-long)]' : 'text-[var(--to-short)]'
+              totalPnl == null || totalPnl === 0 ? 'text-[var(--to-text-secondary)]' : totalPnl > 0 ? 'text-[var(--to-long)]' : 'text-[var(--to-short)]'
             )}
           >
-            {hasPnl ? formatCurrency(totalPnl, { signed: true }) : pending}
+            {formatCurrency(totalPnl, { signed: true, empty: pending })}
           </span>
         </span>
       </div>
@@ -78,7 +71,7 @@ export function AggregateBar({ summary, isLoading, isConnected }: AggregateBarPr
         />
         <AggMetric
           label='90d Win Rate'
-          value={hasResults && Number.isFinite(summary.total_win_rate) ? formatPercent(summary.total_win_rate) : pending}
+          value={formatPercent(metrics?.winRate90d, { empty: pending })}
         />
       </div>
 
