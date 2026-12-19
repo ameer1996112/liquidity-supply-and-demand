@@ -15,16 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-
-      - name: Verify the PR checkout and record both revisions
+      - name: Check out the public PR head and record both revisions
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GIT_TERMINAL_PROMPT: '0'
         run: |
+          # The checkout action traverses unrelated gitlinks without .gitmodules entries.
+          # Fetch anonymously and materialize just the verification and application paths.
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git sparse-checkout set --cone .github/ci config src tests/api frontend
+          git fetch --depth=1 --filter=blob:none --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+          git checkout --detach --no-recurse-submodules FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           mkdir "$RUNNER_TEMP/dashboard"
           printf 'Head %s\nBase %s\n' "$HEAD_SHA" "$BASE_SHA" | tee "$RUNNER_TEMP/dashboard/revision.txt"
