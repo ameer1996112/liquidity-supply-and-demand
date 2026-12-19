@@ -11,7 +11,11 @@ permissions:
 jobs:
   verify:
     name: Dashboard API, frontend and browser
-    if: github.event.number == 101 && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.number == 101 ||
+       (github.event.number == 102 && github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S2-v3-zone-inspection'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -31,6 +35,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           mkdir "$RUNNER_TEMP/dashboard"
           printf 'Head %s\nBase %s\n' "$HEAD_SHA" "$BASE_SHA" | tee "$RUNNER_TEMP/dashboard/revision.txt"
+          pine_blob=$(git rev-parse HEAD:scripts/pinescript/SND_RD_5M_V3_RELEASE.pine)
+          test "$pine_blob" = 552920f24f90bcbc69a7e751de8ffdff0ed81234
+          printf 'V3 blob %s\n' "$pine_blob" | tee -a "$RUNNER_TEMP/dashboard/revision.txt"
           cat "$RUNNER_TEMP/dashboard/revision.txt" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

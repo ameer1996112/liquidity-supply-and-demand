@@ -1,18 +1,36 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChartCandlestick, ChevronDown, ListFilter, X } from 'lucide-react';
 import { SignalTable } from '@/components/dashboard/SignalTable';
 import { decisionLabels, formatDecisionPrice, type SignalDecision } from '@/components/dashboard/signalDecision';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { sessionDate, syntheticExamples } from './fixtures';
 import { PreviewChrome } from './chrome';
+import { ZoneInspector } from './v3/inspector';
 
 const dateLabel = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 }).format(new Date(sessionDate));
 
 export function SyntheticDashboard() {
+  const [inspectZones, setInspectZones] = useState(false);
+  return (
+    <PreviewChrome>
+      <div className='research-views' role='group' aria-label='Dashboard view'>
+        <button type='button' aria-pressed={!inspectZones} onClick={() => setInspectZones(false)}>
+          <ListFilter aria-hidden='true' size={16} />Signal examples
+        </button>
+        <button type='button' aria-pressed={inspectZones} onClick={() => setInspectZones(true)}>
+          <ChartCandlestick aria-hidden='true' size={16} />V3 zone inspector
+        </button>
+      </div>
+      {inspectZones ? <ZoneInspector /> : <SignalExamples />}
+    </PreviewChrome>
+  );
+}
+
+function SignalExamples() {
   const [selected, setSelected] = useState<SignalDecision | null>(null);
   const rowFocus = useRef<HTMLButtonElement | null>(null);
   const inspect = useCallback((signal: SignalDecision, trigger: HTMLButtonElement) => {
@@ -21,7 +39,7 @@ export function SyntheticDashboard() {
   }, []);
 
   return (
-    <PreviewChrome>
+    <>
       <div className='flex min-w-0 flex-col gap-3'>
         <section className='glow-card' aria-labelledby='latest-signals'>
           <div className='to-panel-header flex-wrap gap-2'>
@@ -56,7 +74,7 @@ export function SyntheticDashboard() {
           {selected && <DecisionInspector signal={selected} />}
         </SheetContent>
       </Sheet>
-    </PreviewChrome>
+    </>
   );
 }
 
@@ -124,7 +142,7 @@ function EvidenceLimits() {
         <ChevronDown className='h-4 w-4 group-open:rotate-180' aria-hidden='true' />
       </summary>
       <div className='space-y-2 border-t border-[var(--to-border)] px-4 py-3 text-sm leading-relaxed text-[var(--to-text-secondary)]'>
-        <p>The examples include signal decisions only. Strategy details, position snapshots, risk limits and five-minute candles are unavailable.</p>
+        <p>These signals have no matching candles, strategy details, position snapshots or risk limits. The V3 zone inspector uses separate synthetic candles.</p>
         <p>Initial balance and current equity are unavailable. There are no exits, costs or equity history to establish realized or unrealized P&amp;L, maximum drawdown, completed trades, win rate or profit factor.</p>
       </div>
     </details>

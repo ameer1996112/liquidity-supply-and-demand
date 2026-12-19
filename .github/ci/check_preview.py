@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from playwright.async_api import Browser, Page, Route, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
 
 ORIGIN = "http://127.0.0.1:3100"
 FILL = "synthetic-eurusd-5m-fill-001"
@@ -26,6 +26,11 @@ def check_reports(output: Path) -> None:
         assert len(cases) >= minimum, (name, len(cases), minimum)
         for case in cases:
             assert not any(case.find(tag) is not None for tag in ("skipped", "error", "failure")), case.attrib
+        if name == "frontend":
+            paths = [case.attrib["classname"] for case in cases]
+            assert sum(not p.startswith("preview/app/v3/") for p in paths) >= 45
+            assert paths.count("preview/app/v3/lifecycle.test.ts") >= 30
+            assert paths.count("preview/app/v3/inspector.test.tsx") >= 2
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -87,6 +92,92 @@ async def check_signals(page: Page, output: Path, device: str) -> None:
         assert await rows.evaluate_all("els => els.map(el => el.dataset.signalId)") == [REJECTION, FILL]
 
 
+async def check_zones(page: Page, output: Path, device: str) -> None:
+    open_view = page.get_by_role("button", name="V3 zone inspector", exact=True)
+    panel = page.get_by_role("region", name="V3 zone inspector")
+    selector = panel.get_by_role("combobox", name="Synthetic case")
+    candles = panel.locator("[data-candle]")
+    decision = panel.locator("h3[data-state]")
+    slider = panel.get_by_role("slider", name="Closed candles")
+
+    def fact(label: str) -> Locator:
+        return panel.locator(f"dt:text-is('{label}') + dd")
+
+    async def capture(name: str) -> None:
+        await page.evaluate("document.fonts.ready")
+        await page.screenshot(path=output / f"{device}-v3-{name}.png", animations="disabled")
+
+    # Independent expected results. In particular the geometry case can record
+    # a close but cannot satisfy the strictly earlier sweep required at entry.
+    cases = {
+        "demand": ("observed", "1.08578", "1.08478", "1.08778"),
+        "supply": ("observed", "1.08454", "1.08554", "1.08254"),
+        "early": ("rejected", None, None, None),
+        "wick": ("invalid-wick", None, None, None),
+        "edge": ("invalid-close", None, None, None),
+        "unclear": ("ambiguous-touch", None, None, None),
+        "geometry": ("geometry", "1.08554", None, None),
+        "simultaneous": ("ambiguous-break", None, None, None),
+        "both": ("observed", "1.08578", "1.08478", "1.08778"),
+    }
+    baseline = {}
+    for run in range(2):
+        if run:
+            response = await page.reload()
+            assert response and response.status == 200
+        await open_view.click()
+        await expect(selector).to_have_value("demand")
+        await expect(selector.locator("option")).to_have_count(len(cases))
+        await expect(panel).to_contain_text("Owner comparison blocked")
+        await expect(page.locator("[data-signal-id]")).to_have_count(0)
+        for name, (state, close, stop, target) in cases.items():
+            await selector.select_option(name)
+            await expect(decision).to_have_attribute("data-state", state)
+            await expect(fact("Directional close")).to_have_text(close or "Unavailable")
+            await expect(fact("Conditional stop")).to_have_text(stop or "Unavailable")
+            await expect(fact("Conditional target")).to_have_text(target or "Unavailable")
+            await expect(fact("Fill")).to_have_text("Unavailable")
+            await expect(fact("Origin open")).to_have_text("08:05")
+            await expect(fact("Confirmed at")).to_have_text("08:15")
+            bounds = "1.08522 – 1.08592" if name == "supply" else "1.08460 – 1.08510"
+            await expect(fact("Bounds")).to_have_text(bounds)
+            if name == "both":
+                await expect(decision).to_have_text("Exit order ambiguous")
+                await expect(fact("Level contact")).to_have_text("Both levels")
+            assert await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+                ...document.querySelectorAll('.v3-grid, .v3-replay, .v3-decision')].every(
+                el => el.scrollWidth <= el.clientWidth + 1)""")
+            evidence = (await panel.inner_text(), await panel.get_by_role("img").evaluate("el => el.outerHTML"))
+            if run:
+                assert evidence == baseline[name], (device, name, "reload changed V3 evidence")
+            else:
+                baseline[name] = evidence
+                if name in {"demand", "supply", "geometry"}:
+                    await capture(name)
+                    if device == "mobile":
+                        await decision.evaluate("el => el.scrollIntoView({block: 'start'})")
+                        await capture(f"{name}-decision")
+                        await page.locator("main").evaluate("el => el.scrollTop = 0")
+
+    await selector.select_option("demand")
+    await slider.press("Home")
+    for count in range(1, 14):
+        if count > 1:
+            await slider.press("ArrowRight")
+        await expect(candles).to_have_count(count)
+        await expect(panel.locator("[data-zone]")).to_have_count(int(count >= 3))
+        await expect(fact("Pivot known at")).to_have_text("08:45" if count >= 9 else "Unavailable")
+        await expect(fact("Directional close")).to_have_text("1.08578" if count == 13 else "Unavailable")
+    await panel.get_by_role("button", name="Previous candle").click()
+    await expect(decision).to_have_text("Awaiting first touch")
+    await expect(fact("Conditional target")).to_have_text("Unavailable")
+    await panel.get_by_role("button", name="Latest candle").click()
+    await expect(decision).to_have_text("Long observation")
+    await page.get_by_role("button", name="Signal examples").click()
+    await expect(page.locator("[data-signal-id]")).to_have_count(2)
+    print(f"- {device} passed all nine V3 cases before and after reload, plus 13 closed prefixes.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -116,6 +207,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     assert response and response.status == 200
     assert "connect-src 'none'" in response.headers["content-security-policy"]
     await check_signals(page, output, device)
+    await check_zones(page, output, device)
     assert not violations, violations
     await context.close()
     print(

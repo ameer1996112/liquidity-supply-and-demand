@@ -10,10 +10,11 @@ import '@fontsource/space-grotesk/600.css';
 import '@fontsource/outfit/400.css';
 import './preview.css';
 import '@/styles/sovereign-terminal.css';
+import './v3/inspector.css';
 
 export const metadata: Metadata = {
   title: 'TradeOps | Synthetic Dashboard',
-  description: 'Local, read-only EUR/USD signal examples',
+  description: 'Local, read-only EUR/USD signal examples and synthetic V3 zone inspection',
 };
 
 export default function PreviewLayout({ children }: Readonly<{ children: React.ReactNode }>) {
