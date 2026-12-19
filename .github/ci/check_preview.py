@@ -34,6 +34,7 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/account.test.ts") >= 34
             assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
             assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
+            assert paths.count("preview/app/evaluation/comparison.test.ts") >= 18
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -188,10 +189,15 @@ async def check_evaluation(page: Page, output: Path, device: str) -> None:
     status = panel.get_by_role("status")
     daily = panel.get_by_role("region", name="Daily loss")
     overall = panel.get_by_role("region", name="Overall loss")
-    rows = panel.locator("tbody tr")
+    rows = panel.get_by_role("region", name="Account marks").locator("tbody tr")
+    comparison = panel.get_by_role("region", name="Controlled cost comparison")
 
     def fact(scope: Locator, label: str) -> Locator:
         return scope.locator(f"dt:text-is('{label}') + dd")
+
+    def compared(label: str) -> Locator:
+        row = comparison.get_by_role("row").filter(has=page.get_by_role("rowheader", name=label, exact=True))
+        return row.get_by_role("cell")
 
     async def capture(name: str, target: Locator | None = None) -> None:
         await page.evaluate("document.fonts.ready")
@@ -237,7 +243,7 @@ async def check_evaluation(page: Page, output: Path, device: str) -> None:
                 await expect(fact(panel, "Booked costs")).to_have_text("$100.00")
                 await expect(fact(panel, "Unbooked costs")).to_have_text("$0.00")
             assert await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
-                ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history')].every(
+                ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history, .eval-comparison, .eval-comparison :is(th, td)')].every(
                 el => el.scrollWidth <= el.clientWidth + 1)""")
             evidence = await panel.inner_text()
             if run:
@@ -259,15 +265,42 @@ async def check_evaluation(page: Page, output: Path, device: str) -> None:
     await expect(status).to_have_attribute("data-state", "at-limit")
     await expect(fact(daily, "First observed breach")).to_have_text("None observed")
     await expect(fact(overall, "First observed breach")).to_have_text("None observed")
+    await expect(compared("Daily headroom")).to_have_text(["$0.00", "−$100.00", "−$100.00"])
+    await expect(compared("First observed daily breach")).to_have_text(["None observed", "15 Jan 06:00 UTC", "—"])
+    await expect(compared("First observed daily recovery")).to_have_text(["None observed", "None observed", "—"])
     await panel.get_by_role("button", name="Next mark").click()
     await expect(fact(daily, "Headroom")).to_have_text("−$0.01")
     await panel.get_by_role("button", name="Latest mark").click()
     await expect(fact(daily, "Headroom")).to_have_text("+$700.00")
     await expect(fact(daily, "First observed breach")).to_contain_text("15 Jan 12:00 UTC")
     await expect(fact(overall, "First observed breach")).to_contain_text("15 Jan 18:00 UTC")
+    await expect(compared("Equity")).to_have_text(["$48,800.00", "$48,750.00", "−$50.00"])
+    await expect(compared("Daily headroom")).to_have_text(["+$700.00", "+$750.00", "+$50.00"])
+    await expect(compared("Overall headroom")).to_have_text(["+$800.00", "+$750.00", "−$50.00"])
+    await expect(compared("First observed daily breach")).to_have_text(["15 Jan 12:00 UTC", "15 Jan 06:00 UTC", "—"])
+    await expect(compared("First observed overall breach")).to_have_text(["15 Jan 18:00 UTC", "15 Jan 18:00 UTC", "—"])
+    for limit in ("daily", "overall"):
+        await expect(compared(f"First observed {limit} recovery")).to_have_text(["16 Jan 00:00 UTC", "16 Jan 00:00 UTC", "—"])
+    await page.evaluate("document.fonts.ready")
+    await comparison.screenshot(path=output / f"{device}-evaluation-comparison.png", animations="disabled")
+
+    await selector.select_option("booked")
+    await expect(compared("Booked costs")).to_have_text(["$100.00", "$200.00", "+$100.00"])
+    await expect(compared("Unbooked costs")).to_have_text(["$0.00", "$0.00", "$0.00"])
+    await panel.get_by_role("button", name="Previous mark").click()
+    await expect(compared("Unbooked costs")).to_have_text(["$100.00", "$200.00", "+$100.00"])
+    await expect(compared("Equity")).to_have_text(["$49,000.00", "$48,900.00", "−$100.00"])
+    await selector.select_option("reset")
+    await expect(compared("Daily headroom")).to_have_text([missing] * 3)
+    await expect(compared("Overall headroom")).to_have_text(["+$1,100.00", "+$1,000.00", "−$100.00"])
+    await selector.select_option("cost")
+    await expect(compared("Equity")).to_have_text([missing] * 3)
+    await expect(compared("First observed daily breach")).to_have_text(["Insufficient evidence"] * 2 + ["—"])
+    await expect(compared("Evidence")).to_have_text(["Cost evidence incomplete · 15 Jan 06:00 UTC"] * 2 + ["—"])
     await page.get_by_role("button", name="Signal examples").click()
     await expect(page.locator("[data-signal-id]")).to_have_count(2)
     print(f"- {device} passed 12 evaluation cases before and after reload, rewind, reset and breach history.")
+    print(f"- {device} passed controlled cost differences, rewind, recovery, booking and missing evidence.")
 
 
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:

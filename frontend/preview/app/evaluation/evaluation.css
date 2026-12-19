@@ -104,6 +104,15 @@
 .eval-rules p { margin: 0 1rem 0.75rem; line-height: 1.6; }
 .eval-rules strong { display: block; font: 500 0.8125rem/1.8 var(--font-mono); }
 
+.eval-comparison .to-panel-header { flex-wrap: wrap; gap: 0.25rem 0.75rem; padding-block: 0.75rem; }
+.eval-comparison table { width: 100%; table-layout: fixed; font-size: 0.75rem; }
+.eval-comparison :is(th, td) { padding: 0.5rem 1rem; text-align: left; overflow-wrap: anywhere; }
+.eval-comparison th:first-child { width: 29%; }
+.eval-comparison thead th { background: var(--to-bg); }
+.eval-comparison tbody tr { border-top: 1px solid var(--to-border); }
+.eval-comparison tbody th { font-family: var(--font-body); font-weight: 500; }
+.eval-comparison p { border-top: 1px solid var(--to-border); padding: 0.625rem 1rem; }
+
 @container (width < 63rem) {
   .eval-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1rem; }
   .eval-metrics div:nth-child(4) { border: none; }
@@ -125,6 +134,7 @@
   .eval-history tbody button { min-height: 2.75rem; }
 }
 @container (width < 38rem) {
+  .eval-comparison :is(th, td) { padding-inline: 0.375rem; font-size: 0.6875rem; }
   .eval-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0.625rem; padding-block: 0.75rem; }
   .eval-metrics div { padding-inline: 0.75rem; }
   .eval-metrics div:nth-child(odd) { border: none; }

@@ -17,7 +17,10 @@ jobs:
        (github.event.number == 102 && github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S2-v3-zone-inspection') ||
        (github.event.number == 103 && github.event.pull_request.draft &&
-        github.head_ref == 'feature/DEV-S3-evaluation-risk'))
+        github.head_ref == 'feature/DEV-S3-evaluation-risk') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S4-controlled-risk-comparison' &&
+        github.event.pull_request.base.sha == 'da00a308294ae87486c48d9e527f750971aef556'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

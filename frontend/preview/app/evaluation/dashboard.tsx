@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
-import { evaluate, firstSlot, type Frame } from './account';
+import { firstSlot, type Frame } from './account';
 import { scenarios, type Scenario } from './cases';
+import { compareCosts } from './comparison';
+import { CostComparison } from './cost-comparison';
 import { money, stamp } from './format';
 import { AccountSummary, Assumptions, LossCard } from './summary';
 
@@ -57,8 +59,8 @@ export function Evaluation() {
   const [count, setCount] = useState<number>(scenarios.recovery.marks.length);
   const toolbar = useRef<HTMLDivElement>(null);
   const { marks } = scenarios[id];
-  const frames = evaluate(marks.slice(0, count));
-  const current = frames[count - 1];
+  const comparison = compareCosts(marks.slice(0, count));
+  const { frames, current } = comparison.baseline;
 
   function choose(scenario: Scenario) {
     setId(scenario);
@@ -100,6 +102,7 @@ export function Evaluation() {
         <LossCard title='Daily loss' loss={current.daily} incomplete={!!current.firstGap} />
         <LossCard title='Overall loss' loss={current.overall} incomplete={!!current.firstGap} />
       </div>
+      <CostComparison comparison={comparison} />
       <History frames={frames} inspect={inspect} />
       <Assumptions frame={current} />
     </section>
