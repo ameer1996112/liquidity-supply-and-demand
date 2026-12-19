@@ -20,7 +20,8 @@ cd frontend
   src/components/dashboard/SignalTable.test.tsx \
   src/components/layout/topBarTodayPnl.test.ts \
   src/components/prop-firm/consistencyLimit.test.tsx \
-  preview/app/dashboard.test.tsx preview/app/decisions.test.tsx
+  preview/app/dashboard.test.tsx preview/app/decisions.test.tsx \
+  preview/app/v3/lifecycle.test.ts preview/app/v3/inspector.test.tsx
 
 ./node_modules/.bin/tsc --noEmit --incremental false
 ./node_modules/.bin/tsc --project preview/tsconfig.json --noEmit --incremental false

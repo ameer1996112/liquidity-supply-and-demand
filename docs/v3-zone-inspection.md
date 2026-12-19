@@ -44,4 +44,8 @@ Each clock starts at 08:00 UTC. Both directional cases originate on bar 2 and co
 | Break and sweep | Bar 10 breaks and sweeps. Geometry cannot resolve this pair. No actionable candidate. |
 | Both exit levels | After the long observation, bar 14 spans both levels. The exit order is unknown. |
 
-[Regression tests](../frontend/preview/app/v3/lifecycle.test.ts) specify expected events separately from the inputs and compare every prefix against the matching snapshots. Run from `frontend/` with `./node_modules/.bin/vitest run preview/app/v3`. To roll back, revert the inspection change to the pinned main revision above.
+## Verification
+
+[Regression tests](../frontend/preview/app/v3/lifecycle.test.ts) specify expected events separately from the inputs and compare every prefix against the matching snapshots. Run from `frontend/` with `./node_modules/.bin/vitest run preview/app/v3`. The [view tests](../frontend/preview/app/v3/inspector.test.tsx) also cover switching cases and rewinding without retaining later prices.
+
+For the approved draft, download the **Synthetic dashboard** artifact named for the PR head. Match the head, base and Pine blob in `revision.txt` against the reviewed revisions. In the extracted directory, run `shasum -a 256 -c SHA256SUMS.txt`. The test reports, desktop and mobile captures and `checks.txt` are evidence for that revision only. Independent QA and exact-head owner approval remain separate. Reverting the PR restores the pinned baseline.
