@@ -28,9 +28,12 @@ def check_reports(output: Path) -> None:
             assert not any(case.find(tag) is not None for tag in ("skipped", "error", "failure")), case.attrib
         if name == "frontend":
             paths = [case.attrib["classname"] for case in cases]
-            assert sum(not p.startswith("preview/app/v3/") for p in paths) >= 45
+            assert sum(not p.startswith(("preview/app/v3/", "preview/app/evaluation/")) for p in paths) >= 45
             assert paths.count("preview/app/v3/lifecycle.test.ts") >= 30
             assert paths.count("preview/app/v3/inspector.test.tsx") >= 2
+            assert paths.count("preview/app/evaluation/account.test.ts") >= 34
+            assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
+            assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -178,6 +181,95 @@ async def check_zones(page: Page, output: Path, device: str) -> None:
     print(f"- {device} passed all nine V3 cases before and after reload, plus 13 closed prefixes.")
 
 
+async def check_evaluation(page: Page, output: Path, device: str) -> None:
+    open_view = page.get_by_role("button", name="Evaluation & Risk", exact=True)
+    panel = page.get_by_role("region", name="Evaluation & Risk")
+    selector = panel.get_by_role("combobox", name="Scenario")
+    status = panel.get_by_role("status")
+    daily = panel.get_by_role("region", name="Daily loss")
+    overall = panel.get_by_role("region", name="Overall loss")
+    rows = panel.locator("tbody tr")
+
+    def fact(scope: Locator, label: str) -> Locator:
+        return scope.locator(f"dt:text-is('{label}') + dd")
+
+    async def capture(name: str, target: Locator | None = None) -> None:
+        await page.evaluate("document.fonts.ready")
+        if target is not None:
+            await target.evaluate("el => el.scrollIntoView({block: 'start'})")
+        else:
+            await page.locator("main").evaluate("el => el.scrollTop = 0")
+        await page.screenshot(path=output / f"{device}-evaluation-{name}.png", animations="disabled")
+
+    # Independent expected equity and signed room at the last observed slot.
+    missing = "Unavailable"
+    cases = {
+        "recovery": ("breach", "$48,800.00", "+$700.00", "+$800.00", 6),
+        "daily": ("at-limit", "$49,000.00", "$0.00", "+$1,000.00", 2),
+        "cent": ("breach", "$48,999.99", "−$0.01", "+$999.99", 3),
+        "overall": ("breach", "$48,000.00", "−$1,000.00", "$0.00", 2),
+        "exposure": ("breach", "$48,975.00", "−$25.00", "+$975.00", 2),
+        "booked": ("at-limit", "$49,000.00", "$0.00", "+$1,000.00", 3),
+        "rollover": ("at-limit", "$49,100.00", "$0.00", "+$1,100.00", 6),
+        "reset": ("incomplete", "$49,100.00", missing, "+$1,100.00", 6),
+        "cost": ("incomplete", missing, missing, missing, 2),
+        "valuation": ("incomplete", missing, missing, missing, 2),
+        "gap": ("incomplete", "$50,080.00", "+$1,080.00", "+$2,080.00", 3),
+        "order": ("incomplete", missing, missing, missing, 3),
+    }
+    baseline = {}
+    for run in range(2):
+        if run:
+            response = await page.reload()
+            assert response and response.status == 200
+        await open_view.click()
+        await expect(selector).to_have_value("recovery")
+        await expect(selector.locator("option")).to_have_count(len(cases))
+        await expect(page.locator("[data-signal-id], [data-candle]")).to_have_count(0)
+        for name, (state, equity, day, total, count) in cases.items():
+            await selector.select_option(name)
+            await expect(status).to_have_attribute("data-state", state)
+            await expect(rows).to_have_count(count)
+            await expect(fact(panel, "Equity")).to_have_text(equity)
+            await expect(fact(daily, "Headroom")).to_have_text(day)
+            await expect(fact(overall, "Headroom")).to_have_text(total)
+            if name == "booked":
+                await expect(fact(panel, "Booked costs")).to_have_text("$100.00")
+                await expect(fact(panel, "Unbooked costs")).to_have_text("$0.00")
+            assert await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+                ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history')].every(
+                el => el.scrollWidth <= el.clientWidth + 1)""")
+            evidence = await panel.inner_text()
+            if run:
+                assert evidence == baseline[name], (device, name, "reload changed account evidence")
+            else:
+                baseline[name] = evidence
+                if name in {"recovery", "cent", "reset", "cost"}:
+                    await capture(name)
+                if name == "recovery" and device == "mobile":
+                    await capture("limits", panel.locator(".eval-limits"))
+                    await capture("history", panel.locator(".eval-history"))
+
+    await selector.select_option("recovery")
+    await panel.get_by_role("button", name="Previous mark").click()
+    await expect(fact(daily, "Baseline")).to_have_text("$49,100.00")
+    await expect(fact(overall, "Floor")).to_have_text("$48,000.00")
+    await panel.get_by_role("button", name="Inspect 15 Jan 06:00 UTC").click()
+    await expect(rows).to_have_count(2)
+    await expect(status).to_have_attribute("data-state", "at-limit")
+    await expect(fact(daily, "First observed breach")).to_have_text("None observed")
+    await expect(fact(overall, "First observed breach")).to_have_text("None observed")
+    await panel.get_by_role("button", name="Next mark").click()
+    await expect(fact(daily, "Headroom")).to_have_text("−$0.01")
+    await panel.get_by_role("button", name="Latest mark").click()
+    await expect(fact(daily, "Headroom")).to_have_text("+$700.00")
+    await expect(fact(daily, "First observed breach")).to_contain_text("15 Jan 12:00 UTC")
+    await expect(fact(overall, "First observed breach")).to_contain_text("15 Jan 18:00 UTC")
+    await page.get_by_role("button", name="Signal examples").click()
+    await expect(page.locator("[data-signal-id]")).to_have_count(2)
+    print(f"- {device} passed 12 evaluation cases before and after reload, rewind, reset and breach history.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -208,6 +300,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     assert "connect-src 'none'" in response.headers["content-security-policy"]
     await check_signals(page, output, device)
     await check_zones(page, output, device)
+    await check_evaluation(page, output, device)
     assert not violations, violations
     await context.close()
     print(
