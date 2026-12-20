@@ -29,7 +29,7 @@ def check_reports(output: Path) -> None:
         if name == "frontend":
             paths = [case.attrib["classname"] for case in cases]
             assert sum(not p.startswith((
-                "preview/app/v3/", "preview/app/evaluation/", "preview/app/lifecycle/",
+                "preview/app/v3/", "preview/app/evaluation/", "preview/app/lifecycle/", "preview/app/unified/",
             )) for p in paths) >= 45
             assert paths.count("preview/app/v3/lifecycle.test.ts") >= 30
             assert paths.count("preview/app/v3/inspector.test.tsx") >= 2
@@ -39,6 +39,8 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
             assert paths.count("preview/app/lifecycle/replay.test.ts") >= 55
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
+            assert paths.count("preview/app/unified/join.test.ts") >= 43
+            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 10
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -442,6 +444,126 @@ async def check_lifecycle(page: Page, output: Path, device: str) -> None:
     print(f"- {device} passed six lifecycle steps and four runs before and after reload, with no future or rejected fill.")
 
 
+async def check_replay(page: Page, output: Path, device: str) -> None:
+    open_view = page.get_by_role("button", name="Strategy replay", exact=True)
+    panel = page.get_by_role("region", name="Strategy replay")
+    selector = panel.get_by_role("combobox", name="Run")
+    candles = panel.locator("[data-candle]")
+
+    def fact(region: str, label: str) -> Locator:
+        return panel.get_by_label(region, exact=True).locator(f"dt:text-is('{label}') + dd")
+
+    def decision(label: str) -> Locator:
+        return fact("Decision at this step", label)
+
+    def account(label: str) -> Locator:
+        return fact("Account at this step", label)
+
+    async def press(name: str) -> None:
+        await panel.get_by_role("button", name=name, exact=True).click()
+
+    async def capture(name: str, target: Locator | None = None) -> None:
+        await page.evaluate("document.fonts.ready")
+        if target is not None:
+            await target.evaluate("el => el.scrollIntoView({block: 'start'})")
+        else:
+            await page.locator("main").evaluate("el => el.scrollTop = 0")
+        await page.screenshot(path=output / f"{device}-replay-{name}.png", animations="disabled")
+
+    async def contained(where: str) -> None:
+        over = await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+            ...document.querySelectorAll('.unified, .v3-grid, .v3-replay, .v3-decision, .eval-limit, '
+                + '.eval-history, .lifecycle-stage, .research-views button')]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName)""")
+        assert not over, (device, where, over)
+
+    async def evidence() -> tuple[str, str]:
+        # Hovering a candle changes the price strip, so leave the chart first.
+        await page.mouse.move(0, 0)
+        return (await panel.inner_text(), await panel.locator(".v3-plot svg").evaluate("el => el.outerHTML"))
+
+    # Independent expected equity, daily and overall room, and closed candles.
+    missing = "Unavailable"
+    cases = {
+        "a": ("$49,980.00", "+$980.00", "+$1,980.00", 15),
+        "b": ("$50,000.00", missing, missing, 6),
+        "c": (missing, missing, missing, 14),
+        "d": (missing, missing, missing, 15),
+        "e": (missing, missing, missing, 15),
+        "f": ("$50,000.00", "+$1,000.00", "+$2,000.00", 13),
+        "g": ("$50,000.00", missing, missing, 14),
+    }
+    baseline = {}
+    for run in range(2):
+        if run:
+            response = await page.reload()
+            assert response and response.status == 200
+        await open_view.click()
+        await expect(selector).to_have_value("a")
+        await expect(selector.locator("option")).to_have_count(len(cases))
+        for name, (equity, day, total, count) in cases.items():
+            await selector.select_option(name)
+            await expect(panel.locator(".lifecycle-run code")).to_have_text(f"synthetic-eurusd-replay.v1.{name}")
+            await expect(candles).to_have_count(count)
+            await expect(account("Equity")).to_have_text(equity)
+            await expect(fact("Daily loss", "Headroom")).to_have_text(day)
+            await expect(fact("Overall loss", "Headroom")).to_have_text(total)
+            if name in {"b", "f", "g"}:
+                await expect(decision("Hypothetical entry")).to_have_text("No fill")
+                await expect(panel.get_by_role("region", name="Entry fill")).to_contain_text("No entry fill recorded.")
+            await contained(name)
+            seen = await evidence()
+            if run:
+                assert seen == baseline[name], (device, name, "reload changed replay evidence")
+            else:
+                baseline[name] = seen
+                await capture(f"run-{name}")
+                await capture(f"run-{name}-journal", panel.get_by_role("region", name="Decision journal"))
+
+    await selector.select_option("a")
+    for label, value in (
+        ("Hypothetical entry", "1.08578"), ("Conditional stop", "1.08478"), ("Conditional target", "1.08778"),
+        ("Hypothetical exit", "1.08428"), ("Realized P&L", "−$20.00"),
+    ):
+        await expect(decision(label)).to_have_text(value)
+    await expect(account("Planned loss")).to_have_text("$15.00")
+    await capture("account", panel.get_by_role("region", name="Account at this step"))
+    await capture("evidence", panel.locator(".lifecycle-stages"))
+    await press("Previous candle")
+    await expect(account("Equity")).to_have_text("$49,990.00")
+    await expect(account("Floating P&L")).to_have_text("−$5.00")
+    await expect(panel).not_to_contain_text(re.compile(r"1\.08428|49,980|replay-exit"))
+    await capture("floating")
+    await capture("floating-account", panel.get_by_role("region", name="Account at this step"))
+
+    await press("First candle")
+    prefixes = []
+    for count in range(1, 16):
+        if count > 1:
+            await press("Next candle")
+        await expect(candles).to_have_count(count)
+        prefixes.append(await evidence())
+        if count < 13:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08478|Buy accepted"))
+        if count < 14:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08528|49,990|replay-entry"))
+    await expect(panel.get_by_role("button", name="Next candle")).to_be_disabled()
+    for count in range(14, 0, -1):
+        await press("Previous candle")
+        assert await evidence() == prefixes[count - 1], (device, count, "rewind changed replay evidence")
+    await press("Latest candle")
+    await panel.locator("[data-select='9']").click()
+    await expect(candles).to_have_count(9)
+    assert await evidence() == prefixes[8], (device, "chart selection changed replay evidence")
+    await capture("candle-9")
+    await press("Latest candle")
+    await press("Inspect candle 13: Buy accepted")
+    await expect(candles).to_have_count(13)
+    await page.get_by_role("button", name="Signal examples").click()
+    await expect(page.locator("[data-signal-id]")).to_have_count(2)
+    print(f"- {device} passed seven replay runs before and after reload, 15 closed prefixes, rewind and chart selection.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -474,6 +596,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     await check_zones(page, output, device)
     await check_evaluation(page, output, device)
     await check_lifecycle(page, output, device)
+    await check_replay(page, output, device)
     assert not violations, violations
     await context.close()
     print(

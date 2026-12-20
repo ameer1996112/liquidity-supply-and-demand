@@ -61,4 +61,8 @@ From `frontend/`:
 sh preview/run.sh
 ```
 
-Expected values in [join.test.ts](../frontend/preview/app/unified/join.test.ts) are written by hand. Reverting this change restores `d77407c57e585080ecfcd5bf5d331286e9782067`.
+Expected values in [join.test.ts](../frontend/preview/app/unified/join.test.ts) are written by hand.
+
+The isolated **Synthetic dashboard** job runs the checks and desktop and mobile Chrome in a loopback-only network namespace. Match the head and base in the downloaded artifact's `revision.txt` and run `shasum -a 256 -c SHA256SUMS.txt` after extraction. Independent QA and owner approval apply to that exact head.
+
+Reverting this change restores `d77407c57e585080ecfcd5bf5d331286e9782067`.
