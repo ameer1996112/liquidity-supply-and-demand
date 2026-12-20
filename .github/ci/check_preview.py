@@ -28,13 +28,17 @@ def check_reports(output: Path) -> None:
             assert not any(case.find(tag) is not None for tag in ("skipped", "error", "failure")), case.attrib
         if name == "frontend":
             paths = [case.attrib["classname"] for case in cases]
-            assert sum(not p.startswith(("preview/app/v3/", "preview/app/evaluation/")) for p in paths) >= 45
+            assert sum(not p.startswith((
+                "preview/app/v3/", "preview/app/evaluation/", "preview/app/lifecycle/",
+            )) for p in paths) >= 45
             assert paths.count("preview/app/v3/lifecycle.test.ts") >= 30
             assert paths.count("preview/app/v3/inspector.test.tsx") >= 2
             assert paths.count("preview/app/evaluation/account.test.ts") >= 34
             assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
             assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
+            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 42
+            assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 4
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -313,6 +317,103 @@ async def check_evaluation(page: Page, output: Path, device: str) -> None:
     print(f"- {device} passed the $25 daily edge, opening mark, rewind, recovery, booking and missing evidence.")
 
 
+async def check_lifecycle(page: Page, output: Path, device: str) -> None:
+    open_view = page.get_by_role("button", name="Trade lifecycle", exact=True)
+    panel = page.get_by_role("region", name="Trade lifecycle")
+    selector = panel.get_by_role("combobox", name="Scenario")
+    status = panel.get_by_role("status")
+    rows = panel.get_by_role("region", name="Lifecycle events").locator("tbody tr")
+
+    def fact(region: str, label: str) -> Locator:
+        return panel.get_by_role("region", name=region, exact=True).locator(f"dt:text-is('{label}') + dd")
+
+    def account(label: str) -> Locator:
+        return fact("Account at this step", label)
+
+    async def capture(name: str, target: Locator | None = None) -> None:
+        await page.evaluate("document.fonts.ready")
+        if target is not None:
+            await target.evaluate("el => el.scrollIntoView({block: 'start'})")
+        else:
+            await page.locator("main").evaluate("el => el.scrollTop = 0")
+        await page.screenshot(path=output / f"{device}-lifecycle-{name}.png", animations="disabled")
+
+    async def contained() -> None:
+        assert await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+            ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history, .lifecycle-stage, .research-views button')]
+            .every(el => el.scrollWidth <= el.clientWidth + 1)""")
+
+    # Independent expected evidence after each of the six steps.
+    missing = "Unavailable"
+    steps = (
+        ("$50,000.00", missing, "+$1,000.00", "+$2,000.00"),
+        ("$50,000.00", missing, "+$1,000.00", "+$2,000.00"),
+        ("$50,000.00", "$25.00", "+$1,000.00", "+$2,000.00"),
+        (missing, "$25.00", missing, missing),
+        ("$49,985.00", "$25.00", "+$985.00", "+$1,985.00"),
+        ("$49,970.00", "$25.00", "+$970.00", "+$1,970.00"),
+    )
+    # Status, balance, equity, position and event count at the end of each case.
+    cases = {
+        "complete": ("over-plan", "$49,970.00", "$49,970.00", "Closed", 6),
+        "rejected": ("incomplete", "$50,000.00", "$50,000.00", "No position", 3),
+        "quote": ("incomplete", "$49,970.00", "$49,970.00", "Closed", 6),
+        "cost": ("incomplete", missing, missing, "Closed", 6),
+    }
+    baseline = {}
+    for run in range(2):
+        if run:
+            response = await page.reload()
+            assert response and response.status == 200
+        await open_view.click()
+        await expect(selector).to_have_value("complete")
+        await expect(selector.locator("option")).to_have_count(len(cases))
+        await expect(page.locator("[data-signal-id], [data-candle]")).to_have_count(0)
+        for name, (state, balance, equity, position, count) in cases.items():
+            await selector.select_option(name)
+            await expect(status).to_have_attribute("data-state", state)
+            await expect(account("Balance")).to_have_text(balance)
+            await expect(account("Equity")).to_have_text(equity)
+            await expect(fact("Position", "State")).to_have_text(position)
+            await expect(rows).to_have_count(count)
+            await contained()
+            evidence = await panel.inner_text()
+            if run:
+                assert evidence == baseline[name], (device, name, "reload changed lifecycle evidence")
+                continue
+            baseline[name] = evidence
+            await capture(name)
+            if device == "mobile":
+                await capture(f"{name}-evidence", panel.locator(".lifecycle-stages"))
+                await capture(f"{name}-events", panel.locator(".eval-history"))
+
+    await selector.select_option("complete")
+    await expect(account("Realized P&L")).to_have_text("−$30.00")
+    await expect(fact("Costs and result", "Loss beyond plan")).to_have_text("$5.00")
+    await capture("result", panel.locator(".lifecycle-stages"))
+    await panel.get_by_role("button", name="Inspect step 1", exact=True).click()
+    for number, (equity, planned, day, total) in enumerate(steps, 1):
+        if number > 1:
+            await panel.get_by_role("button", name="Next step").click()
+        await expect(rows).to_have_count(number)
+        await expect(account("Equity")).to_have_text(equity)
+        await expect(account("Planned loss")).to_have_text(planned)
+        await expect(fact("Daily loss", "Headroom")).to_have_text(day)
+        await expect(fact("Overall loss", "Headroom")).to_have_text(total)
+        if number < 6:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08260|10:15:00|49,970"))
+    await panel.get_by_role("button", name="Previous step").click()
+    await expect(account("Floating P&L")).to_have_text("−$11.00")
+    await expect(account("Balance")).to_have_text("$49,998.00")
+    await capture("floating")
+    await selector.select_option("rejected")
+    await expect(status).to_contain_text("Fill claims a rejected signal")
+    await expect(panel.get_by_role("region", name="Entry fill")).to_contain_text("No entry fill recorded.")
+    await page.get_by_role("button", name="Signal examples").click()
+    await expect(page.locator("[data-signal-id]")).to_have_count(2)
+    print(f"- {device} passed six lifecycle steps and four cases before and after reload, with no future or rejected fill.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -344,6 +445,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     await check_signals(page, output, device)
     await check_zones(page, output, device)
     await check_evaluation(page, output, device)
+    await check_lifecycle(page, output, device)
     assert not violations, violations
     await context.close()
     print(

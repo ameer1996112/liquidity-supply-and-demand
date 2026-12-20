@@ -78,6 +78,11 @@ a $1,000 daily limit, a $2,000 overall limit and a confirmed midnight UTC
 equity reset. Only negative headroom breaches a limit. See the
 [account calculations and evidence limits](docs/synthetic-evaluation.md).
 
+Open **Trade lifecycle** to step through one synthetic EUR/USD long trade,
+from a rejected and an accepted signal through fills, planned risk, floating
+P&L, costs and realized P&L to loss headroom. See the
+[lifecycle assumptions and expected values](docs/synthetic-lifecycle.md).
+
 Run the focused regression suite from `frontend/`.
 
 ```sh

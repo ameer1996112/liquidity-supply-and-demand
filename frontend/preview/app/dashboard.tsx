@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { ChartCandlestick, ChevronDown, ListFilter, Scale, X } from 'lucide-react';
+import { ChartCandlestick, ChevronDown, ListFilter, Route, Scale, X } from 'lucide-react';
 import { SignalTable } from '@/components/dashboard/SignalTable';
 import { decisionLabels, formatDecisionPrice, type SignalDecision } from '@/components/dashboard/signalDecision';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -9,6 +9,7 @@ import { sessionDate, syntheticExamples } from './fixtures';
 import { PreviewChrome } from './chrome';
 import { ZoneInspector } from './v3/inspector';
 import { Evaluation } from './evaluation/dashboard';
+import { TradeLifecycle } from './lifecycle/dashboard';
 
 const dateLabel = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -18,13 +19,14 @@ const views = [
   { name: 'Signal examples', icon: ListFilter, component: SignalExamples },
   { name: 'V3 zone inspector', icon: ChartCandlestick, component: ZoneInspector },
   { name: 'Evaluation & Risk', icon: Scale, component: Evaluation },
+  { name: 'Trade lifecycle', icon: Route, component: TradeLifecycle },
 ];
 
 export function SyntheticDashboard() {
   const [selected, setSelected] = useState(views[0]);
   const View = selected.component;
   return (
-    <PreviewChrome evaluation={View === Evaluation}>
+    <PreviewChrome evaluation={View === Evaluation || View === TradeLifecycle}>
       <div className='research-views' role='group' aria-label='Dashboard view'>
         {views.map(view => (
           <button type='button' key={view.name} aria-pressed={selected === view} onClick={() => setSelected(view)}>
