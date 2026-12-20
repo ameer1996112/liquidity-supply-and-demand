@@ -23,7 +23,7 @@ const decisions: Record<Exclude<State, 'observed'>, [string, string]> = {
   distance: ['Distance check failed', 'The pivot fits the half-tick observation allowance but exceeds the strict entry distance.'],
 };
 
-function explain({ state, plan, exit }: Frame): [string, string] {
+export function explain({ state, plan, exit }: Frame): [string, string] {
   if (exit?.kind === 'ambiguous') return ['Exit order ambiguous', 'The candle spans both conditional levels. Five-minute prices cannot establish which came first.'];
   if (state !== 'observed') return decisions[state];
   return plan?.side === 'long'

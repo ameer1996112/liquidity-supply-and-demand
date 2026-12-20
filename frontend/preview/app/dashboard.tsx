@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { ChartCandlestick, ChevronDown, ListFilter, Route, Scale, X } from 'lucide-react';
+import { ChartCandlestick, ChevronDown, History, ListFilter, Route, Scale, X } from 'lucide-react';
 import { SignalTable } from '@/components/dashboard/SignalTable';
 import { decisionLabels, formatDecisionPrice, type SignalDecision } from '@/components/dashboard/signalDecision';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -10,6 +10,7 @@ import { PreviewChrome } from './chrome';
 import { ZoneInspector } from './v3/inspector';
 import { Evaluation } from './evaluation/dashboard';
 import { TradeLifecycle } from './lifecycle/dashboard';
+import { StrategyReplay } from './unified/dashboard';
 
 const dateLabel = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -20,6 +21,7 @@ const views = [
   { name: 'V3 zone inspector', icon: ChartCandlestick, component: ZoneInspector },
   { name: 'Evaluation & Risk', icon: Scale, component: Evaluation },
   { name: 'Trade lifecycle', icon: Route, component: TradeLifecycle },
+  { name: 'Strategy replay', icon: History, component: StrategyReplay },
 ];
 
 export function SyntheticDashboard() {

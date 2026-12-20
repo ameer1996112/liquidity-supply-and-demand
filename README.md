@@ -83,6 +83,10 @@ from a rejected and an accepted signal through fills, planned risk, floating
 P&L, costs and realized P&L to loss headroom. See the
 [lifecycle assumptions and expected values](docs/synthetic-lifecycle.md).
 
+**Strategy replay** joins the two: one candle cursor drives the V3 zone
+chart, a decision journal, a hypothetical fill and the account limits.
+See the [replay rules, runs and limits](docs/synthetic-replay.md).
+
 Run the focused regression suite from `frontend/`.
 
 ```sh

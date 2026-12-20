@@ -13,6 +13,7 @@ import '@/styles/sovereign-terminal.css';
 import './v3/inspector.css';
 import './evaluation/evaluation.css';
 import './lifecycle/lifecycle.css';
+import './unified/unified.css';
 
 export const metadata: Metadata = {
   title: 'TradeOps | Synthetic Dashboard',

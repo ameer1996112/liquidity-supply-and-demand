@@ -5,11 +5,11 @@ import { LossCard } from '../evaluation/summary';
 import { lifecycles, type LifecycleCase } from './cases';
 import { replay, type Frame, type LifecycleEvent } from './replay';
 
-const clock = (at: number) => new Date(at).toISOString().slice(11, 19);
-const quote = (value: number | null) => value === null ? 'Unavailable' : (value / 100_000).toFixed(5);
+export const clock = (at: number) => new Date(at).toISOString().slice(11, 19);
+export const quote = (value: number | null) => value === null ? 'Unavailable' : (value / 100_000).toFixed(5);
 const size = (value: number | null) => value === null ? 'Unavailable' : `${value.toLocaleString('en-US')} EUR`;
 
-const eventNames: Record<LifecycleEvent['kind'], string> = {
+export const eventNames: Record<LifecycleEvent['kind'], string> = {
   opening: 'Account opening', decision: 'Signal decision', entry: 'Entry fill', mark: 'Floating mark', exit: 'Exit fill',
 };
 
@@ -47,7 +47,7 @@ function assessment(frame: Frame) {
   return { state: 'above', title: 'No position', text: 'No fill is recorded.' };
 }
 
-function Summary({ frame }: { frame: Frame }) {
+export function Summary({ frame }: { frame: Frame }) {
   const { state, title, text } = assessment(frame);
   const Icon = state === 'above' ? Info : AlertTriangle;
   const metrics = [
@@ -100,7 +100,7 @@ function Facts({ rows }: { rows: [string, string][] }) {
 
 const absent = (title: string, text: string) => <Stage title={title}><p>{text}</p></Stage>;
 
-function Evidence({ frame }: { frame: Frame }) {
+export function Evidence({ frame }: { frame: Frame }) {
   const { decisions, plan, entry, exit, position, quote: valuation } = frame;
   return (
     <div className='lifecycle-stages'>
@@ -176,7 +176,7 @@ function Evidence({ frame }: { frame: Frame }) {
   );
 }
 
-function Completeness({ frame: { firstGap } }: { frame: Frame }) {
+export function Completeness({ frame: { firstGap } }: { frame: Frame }) {
   return (
     <section className='glow-card lifecycle-stage' aria-label='Breach history'>
       <Facts rows={[['Breach history completeness', firstGap ? 'Unknown' : 'No gap recorded']]} />

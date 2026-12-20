@@ -23,7 +23,10 @@ jobs:
         github.event.pull_request.base.sha == 'da00a308294ae87486c48d9e527f750971aef556') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S5-synthetic-trade-lifecycle' &&
-        github.event.pull_request.base.sha == '43adf160baef289c915d7baff39f1a3af2f9c0cd'))
+        github.event.pull_request.base.sha == '43adf160baef289c915d7baff39f1a3af2f9c0cd') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S6-unified-replay-dashboard' &&
+        github.event.pull_request.base.sha == 'd77407c57e585080ecfcd5bf5d331286e9782067'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

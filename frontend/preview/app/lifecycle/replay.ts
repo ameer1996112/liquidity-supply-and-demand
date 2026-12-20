@@ -195,8 +195,11 @@ function apply(state: State, event: LifecycleEvent): { next: State; issue: strin
   }
 }
 
-function step(previous: State, event: LifecycleEvent, runId: string): { state: State; frame: Frame } {
-  const refusal = refuse(previous, event, runId);
+/** A further reason to refuse an event, from evidence the ledger cannot see. */
+export type Verify = (event: LifecycleEvent) => string | null;
+
+function step(previous: State, event: LifecycleEvent, runId: string, verify?: Verify): { state: State; frame: Frame } {
+  const refusal = refuse(previous, event, runId) ?? verify?.(event) ?? null;
   let state = previous;
   let issue: string | null = null;
   if (!refusal) {
@@ -269,10 +272,10 @@ function step(previous: State, event: LifecycleEvent, runId: string): { state: S
   };
 }
 
-export function replay({ id, events }: Run): Frame[] {
+export function replay({ id, events }: Run, verify?: Verify): Frame[] {
   let state = start;
   return events.map(event => {
-    const result = step(state, event, id);
+    const result = step(state, event, id, verify);
     state = result.state;
     return result.frame;
   });
