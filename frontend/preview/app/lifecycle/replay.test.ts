@@ -58,6 +58,17 @@ describe('short direction', () => {
     expect([askOnly.floating, askOnly.equity, askOnly.issue]).toEqual([null, null, 'Floating P&L unavailable']);
   });
 
+  it.each([0, -10_000, 1_500, 10_000.5, Number.NaN, Infinity, 100_001_000])(
+    'refuses a short fill of %s units without touching the ledger', units => {
+      const sold = play([open, rejected, sell, { ...filled, units }]);
+      expect(sold[3].refusal).toBe('Fill size is invalid');
+      expect(ledger(sold[3])).toEqual(ledger(sold[2]));
+      const bought = play([open, rejected, sell, filled, valued, { ...closed, units }]);
+      expect(bought[5].refusal).toBe('Fill size is invalid');
+      expect(ledger(bought[5])).toEqual(ledger(bought[4]));
+    },
+  );
+
   it('plans no loss for a stop on the winning side', () => {
     const wrong = last([open, { ...sell, plan: { ...sell.plan, stop: 108_320 } }]);
     expect([wrong.direction, wrong.plannedGross, wrong.plannedLoss]).toEqual(['short', null, null]);

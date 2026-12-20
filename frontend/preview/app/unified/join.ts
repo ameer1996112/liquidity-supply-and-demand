@@ -1,7 +1,7 @@
 // Joins one run's candles, quotes and ledger evidence at a closed-candle cursor.
 // V3 rules stay in ../v3 and money stays in ../lifecycle/replay. Only candles up
 // to the cursor, and events dated no later than its close, reach either one.
-import { replay as account, type Direction, type Frame as Account } from '../lifecycle/replay';
+import { price as ledgerPrice, replay as account, type Direction, type Frame as Account } from '../lifecycle/replay';
 import { eventNames } from '../lifecycle/dashboard';
 import { clock as barClock, price } from '../v3/cases';
 import { explain } from '../v3/inspector';
@@ -87,6 +87,8 @@ function evidenceIssue(
   const candle = candles.find(item => item.openAt < quote.at && quote.at <= closeOf(item));
   if (!candle) return 'No candle covers the quote';
   const { bid, ask } = quote;
+  // The bid ties the quote to its candle, and NaN or a fraction would pass the range check.
+  if (bid !== null && ledgerPrice(bid) === null) return 'Quote bid is not a valid price';
   if (bid !== null && (bid < candle.low || bid > candle.high || (quote.at === closeOf(candle) && bid !== candle.close))) {
     return 'Quote conflicts with its candle';
   }

@@ -135,6 +135,9 @@ function fill(event: Fill): Fill {
 
 const complete = ({ price, units, commission }: Fill) => price !== null && units !== null && commission !== null;
 
+/** A size that is stated but cannot be one. An absent size is missing evidence instead. */
+const invalidSize = (value: number | null) => value !== null && size(value) === null;
+
 /** Why an event cannot be applied to what is already known, if it cannot. */
 function refuse(state: State, event: LifecycleEvent, runId: string): string | null {
   if (event.runId !== runId) return 'Event belongs to a different run';
@@ -151,7 +154,8 @@ function refuse(state: State, event: LifecycleEvent, runId: string): string | nu
     const signal = state.decisions.find(decision => decision.id === event.signalId);
     if (!signal) return 'Fill has no earlier signal decision';
     if (signal.outcome !== 'accepted') return 'Fill claims a rejected signal';
-    return state.entry ? 'An entry fill is already recorded' : null;
+    if (state.entry) return 'An entry fill is already recorded';
+    return directionOf(signal) === 'short' && invalidSize(event.units) ? 'Fill size is invalid' : null;
   }
   if (!state.entry || state.exit) {
     return event.kind === 'mark' ? 'No open position to value' : 'No open position to close';
@@ -161,6 +165,7 @@ function refuse(state: State, event: LifecycleEvent, runId: string): string | nu
   }
   if (event.kind === 'exit') {
     if (event.entryId !== state.entry.id) return 'Exit fill does not match the open position';
+    if (signalled(state, state.entry.signalId) === 'short' && invalidSize(event.units)) return 'Fill size is invalid';
     const units = size(event.units);
     if (units !== null && state.entry.units !== null && units !== state.entry.units) {
       return 'Exit size does not match the open position';

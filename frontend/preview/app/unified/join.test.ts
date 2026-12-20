@@ -280,7 +280,8 @@ describe('missing costs', () => {
 
 it('uses one versioned run ID across candles, quotes and events', () => {
   for (const [key, run] of Object.entries(runs)) {
-    expect(run.id).toBe(`synthetic-eurusd-replay.v1.${key}`);
+    // Run F's authored reason changed, so only it has a new version.
+    expect(run.id).toBe(`synthetic-eurusd-replay.v${key === 'f' ? 2 : 1}.${key}`);
     for (const item of [...run.candles, ...run.quotes, ...run.events]) expect(item.runId).toBe(run.id);
   }
 });
@@ -456,5 +457,91 @@ describe('short signals and evidence that are refused', () => {
     expect(end.account.equity).toBeNull();
     expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
     expect(end.account.firstGap).not.toBeNull();
+  });
+});
+
+// Values no price or size can take. Each is stated, so none of them is missing evidence.
+const unusableBids = (valid: number) => [
+  ['not a number', Number.NaN], ['fractional', valid + 0.5], ['infinite', Infinity], ['negatively infinite', -Infinity],
+] as const;
+const unusableSizes = [
+  ['zero', 0], ['negative', -10_000], ['not a micro lot', 1_500], ['fractional', 10_000.5], ['not a number', Number.NaN],
+  ['infinite', Infinity], ['negatively infinite', -Infinity], ['above the limit', 100_001_000],
+] as const;
+
+/** Every quote-backed record of one run: which side prices it and the valid bid behind it. */
+const supported = [
+  ['long entry, priced at the ask', runs.a, 'entry', 'entry', 14, 108_570],
+  ['long mark, priced at the bid', runs.a, 'mark', 'mark', 14, 108_528],
+  ['long exit, priced at the bid', runs.a, 'exit', 'exit', 15, 108_428],
+  ['short entry, priced at the bid', runs.i, 'short-entry', 'entry', 14, 108_454],
+  ['short mark, priced at the ask', runs.i, 'short-mark', 'mark', 14, 108_346],
+  ['short exit, priced at the ask', runs.i, 'short-exit', 'exit', 15, 108_596],
+] as const;
+
+describe.each(supported)('unusable supporting bid, %s', (_, run, quote, kind, count, valid) => {
+  it.each(unusableBids(valid))('refuses a bid that is %s', (_, bid) => {
+    // A fill or mark that states the bid as its own price states the same unusable value.
+    const bad = requote(run, quote, { bid });
+    const priced = run.events.find(event => event.kind === kind)!;
+    const claims = priced.kind === 'mark' ? priced.bid === valid : 'price' in priced && priced.price === valid;
+    const end = replayRun(claims ? edit(bad, kind, { [kind === 'mark' ? 'bid' : 'price']: bid }) : bad, count);
+    expect(refusals(end)[0]).toBe('Quote bid is not a valid price.');
+    expect(end.quoteEvidence.map(item => item.role)).not.toContain(kind);
+    const before = replayRun(run, count).account;
+    if (kind === 'entry') {
+      expect(end.account).toMatchObject({ entry: null, position: 'none', balance: 5_000_000, booked: 0 });
+    } else {
+      expect(end.account).toMatchObject({ entry: before.entry, exit: null, position: 'open', balance: 4_999_750, booked: 250 });
+      expect(end.account.equity).toBeNull();
+    }
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+  });
+});
+
+describe.each(unusableSizes)('short fill size that is %s', (_, units) => {
+  it('refuses the entry, booking no commission and opening no position', () => {
+    const bad = edit(runs.i, 'entry', { units });
+    expect(refusals(latest(bad))[0]).toBe('Fill size is invalid.');
+    for (const snapshot of steps(bad)) {
+      expect(snapshot.account).toMatchObject({ entry: null, exit: null, position: 'none', balance: 5_000_000, booked: 0 });
+      expect(snapshot.quoteEvidence).toEqual([]);
+    }
+  });
+
+  it('refuses the exit, keeping the confirmed short and balance', () => {
+    const end = latest(edit(runs.i, 'exit', { units }));
+    expect(refusals(end)).toEqual(['Fill size is invalid.']);
+    expect(end.account).toMatchObject({
+      entry: { units: 10_000 }, exit: null, position: 'open', balance: 4_999_750, booked: 250, equity: null,
+    });
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+    expect(end.quoteEvidence.map(item => item.role)).toEqual(['entry', 'mark']);
+  });
+});
+
+describe('missing short fill size stays missing evidence', () => {
+  it('records the entry and its commission without a size', () => {
+    const end = replayRun(edit(runs.i, 'entry', { units: null }), 14);
+    expect(refusals(end)).toEqual([]);
+    expect(end.account).toMatchObject({ entry: { units: null }, position: 'open', balance: 4_999_750, booked: 250 });
+    expect(end.account.firstGap?.reason).toBe('Entry fill evidence incomplete');
+  });
+
+  it('records the exit and leaves the position and result unresolved', () => {
+    const end = latest(edit(runs.i, 'exit', { units: null }));
+    expect(refusals(end)).toEqual([]);
+    expect(end.account).toMatchObject({ exit: { units: null }, position: 'unknown', balance: null, booked: 500 });
+  });
+});
+
+describe('legacy Run F', () => {
+  it('says why its short signal is rejected without denying short execution', () => {
+    const [decision] = latest(runs.f).account.decisions;
+    expect(decision).toMatchObject({ outcome: 'rejected', side: 'sell' });
+    expect(decision.reason).toBe(
+      'Rejected as authored by this legacy fixture, which predates short execution. Run I shows a complete short trade.',
+    );
+    expect(runs.f.id).toBe('synthetic-eurusd-replay.v2.f');
   });
 });
