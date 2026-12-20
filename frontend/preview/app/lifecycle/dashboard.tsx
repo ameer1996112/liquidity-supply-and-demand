@@ -13,8 +13,9 @@ const eventNames: Record<LifecycleEvent['kind'], string> = {
   opening: 'Account opening', decision: 'Signal decision', entry: 'Entry fill', mark: 'Floating mark', exit: 'Exit fill',
 };
 
-function eventName({ event, refusal }: Frame) {
+function eventName({ event, refusal, quote: valuation }: Frame) {
   if (refusal) return `${eventNames[event.kind]} refused`;
+  if (valuation) return `${eventNames.mark} · bid ${quote(valuation.bid)}`;
   return event.kind === 'decision' ? `Signal ${event.outcome}` : eventNames[event.kind];
 }
 
@@ -23,7 +24,7 @@ function assessment(frame: Frame) {
   if (firstRefusal) {
     return {
       state: 'incomplete', title: 'Event refused',
-      text: `${firstRefusal.reason} at ${clock(firstRefusal.at)} UTC. It changed nothing.`,
+      text: `${firstRefusal.reason} at ${clock(firstRefusal.at)} UTC. The confirmed ledger is unchanged. Headroom and breach history are unknown.`,
     };
   }
   if (firstGap) {
@@ -55,7 +56,7 @@ function Summary({ frame }: { frame: Frame }) {
     ['Floating P&L', money(frame.floating, true), 'Before costs'],
     ['Realized P&L', money(frame.realized, true), 'Since opening, net of costs'],
     ['Outstanding cost', money(frame.unbooked), 'Deducted from equity'],
-    ['Planned loss', money(frame.plannedLoss), 'At stop, before costs'],
+    ['Planned loss', money(frame.plannedLoss), `Gross ${money(frame.plannedGross)} + costs ${money(frame.plannedCosts)}`],
   ];
   return (
     <section className='glow-card' aria-label='Account at this step'>
@@ -100,7 +101,7 @@ function Facts({ rows }: { rows: [string, string][] }) {
 const absent = (title: string, text: string) => <Stage title={title}><p>{text}</p></Stage>;
 
 function Evidence({ frame }: { frame: Frame }) {
-  const { decisions, plan, entry, exit, position } = frame;
+  const { decisions, plan, entry, exit, position, quote: valuation } = frame;
   return (
     <div className='lifecycle-stages'>
       <Stage title='Signal decisions' note='EUR/USD'>
@@ -122,13 +123,17 @@ function Evidence({ frame }: { frame: Frame }) {
             ['Reference entry', quote(plan.entry)],
             ['Stop', quote(plan.stop)],
             ['Size', size(plan.units)],
-            ['Loss at stop', money(frame.plannedLoss)],
+            ['Planned gross loss', money(frame.plannedGross)],
+            ['Planned costs', money(frame.plannedCosts)],
+            ['Planned total', money(frame.plannedLoss)],
           ]} />
         </Stage>
       ) : absent('Planned risk', 'No accepted signal at this step.')}
       {entry ? (
         <Stage title='Entry fill' note={`${clock(entry.at)} UTC`}>
           <Facts rows={[
+            ['Fill ID', entry.id],
+            ['Signal ID', entry.signalId],
             ['Price', quote(entry.price)],
             ['Size', size(entry.units)],
             ['Commission', money(entry.commission)],
@@ -138,9 +143,20 @@ function Evidence({ frame }: { frame: Frame }) {
       <Stage title='Position'>
         <Facts rows={[['State', { none: 'No position', open: 'Open long', closed: 'Closed', unknown: 'Unavailable' }[position]]]} />
       </Stage>
+      {valuation ? (
+        <Stage title='Valuation quote' note={`${clock(valuation.at)} UTC`}>
+          <Facts rows={[
+            ['Mark ID', valuation.markId],
+            ['Values fill', valuation.entryId],
+            ['Exit-side bid', quote(valuation.bid)],
+          ]} />
+        </Stage>
+      ) : absent('Valuation quote', 'No exit-side quote values this step.')}
       {exit ? (
         <Stage title='Exit fill' note={`${clock(exit.at)} UTC`}>
           <Facts rows={[
+            ['Fill ID', exit.id],
+            ['Closes fill', entry!.id],
             ['Price', quote(exit.price)],
             ['Size', size(exit.units)],
             ['Commission', money(exit.commission)],
@@ -149,13 +165,25 @@ function Evidence({ frame }: { frame: Frame }) {
       ) : absent('Exit fill', 'No exit fill recorded at this step.')}
       <Stage title='Costs and result'>
         <Facts rows={[
-          ['Booked costs', money(frame.booked)],
-          ['Price P&L', money(frame.pricePnl, true)],
+          ['Realized gross loss', money(frame.grossLoss)],
+          ['Realized costs', money(frame.booked)],
+          ['Realized total loss', money(frame.totalLoss)],
           ['Exit past stop', money(frame.pastStop)],
           ['Loss beyond plan', money(frame.beyondPlan)],
         ]} />
       </Stage>
     </div>
+  );
+}
+
+function Completeness({ frame: { firstGap } }: { frame: Frame }) {
+  return (
+    <section className='glow-card lifecycle-stage' aria-label='Breach history'>
+      <Facts rows={[['Breach history completeness', firstGap ? 'Unknown' : 'No gap recorded']]} />
+      <p>{firstGap
+        ? `${firstGap.reason} at ${clock(firstGap.at)} UTC. Recorded breaches are kept.`
+        : 'Crossings between recorded valuations cannot be ruled out.'}</p>
+    </section>
   );
 }
 
@@ -195,11 +223,11 @@ function History({ frames, inspect }: { frames: Frame[]; inspect: (i: number) =>
 }
 
 export function TradeLifecycle() {
-  const [id, setId] = useState<LifecycleCase>('complete');
-  const [count, setCount] = useState<number>(lifecycles.complete.events.length);
-  const { events } = lifecycles[id];
+  const [id, setId] = useState<LifecycleCase>('a');
+  const [count, setCount] = useState<number>(lifecycles.a.events.length);
+  const { id: runId, events } = lifecycles[id];
   // Replay only the selected prefix, so later evidence cannot reach the page.
-  const frames = replay(events.slice(0, count));
+  const frames = replay({ id: runId, events: events.slice(0, count) });
   const current = frames[frames.length - 1];
 
   function choose(next: LifecycleCase) {
@@ -211,7 +239,7 @@ export function TradeLifecycle() {
     <section className='evaluation' aria-label='Trade lifecycle'>
       <div className='eval-toolbar'>
         <label>
-          <span>Scenario</span>
+          <span>Run</span>
           <select value={id} onChange={event => choose(event.target.value as LifecycleCase)}>
             {Object.entries(lifecycles).map(([key, item]) => <option key={key} value={key}>{item.name}</option>)}
           </select>
@@ -224,7 +252,7 @@ export function TradeLifecycle() {
           <time dateTime={new Date(current.event.at).toISOString()} aria-live='polite'>
             {stamp(current.event.at, true).slice(0, -5)}{clock(current.event.at)} UTC
           </time>
-          <span>{count} / {events.length}</span>
+          <span>Step {count}</span>
           <button type='button' disabled={count === events.length} aria-label='Next step' onClick={() => setCount(count + 1)}>
             <ChevronRight />
           </button>
@@ -233,21 +261,24 @@ export function TradeLifecycle() {
           </button>
         </div>
       </div>
+      <p className='lifecycle-run'>Run ID <code>{current.runId}</code></p>
       <Summary frame={current} />
       <Evidence frame={current} />
       <div className='eval-limits'>
         <LossCard title='Daily loss' loss={current.daily} incomplete={!!current.firstGap} />
         <LossCard title='Overall loss' loss={current.overall} incomplete={!!current.firstGap} />
       </div>
+      <Completeness frame={current} />
       <History frames={frames} inspect={index => setCount(index + 1)} />
       <details className='glow-card eval-rules'>
         <summary>Calculation and hypothetical assumptions</summary>
         <p>One hypothetical $50,000.00 USD account and one EUR/USD long trade, independent of the other views.
-          Price P&amp;L = (exit price − entry price) × size. Commissions are booked at each fill.</p>
+          Gross loss = (entry price − exit price) × size. Commissions are booked at each fill.</p>
         <p>Equity = balance + floating P&amp;L − outstanding cost. An open position has equity only at a step with its own exit-side quote and cost.
           The daily floor is $1,000.00 below confirmed 00:00 UTC equity. The overall floor is $2,000.00 below the opening balance.</p>
-        <p>Planned loss is the price distance to the stop and excludes commissions and slippage, so a realized loss can exceed it.
-          A rejected signal cannot be filled. Missing evidence stays unavailable. No strategy, guard or broker is involved.</p>
+        <p>Planned loss is the price distance to the stop plus planned commissions. An exit past the stop can exceed it.
+          A rejected signal cannot be filled. A conflicting event changes no ledger figure and leaves headroom unknown.
+          Missing evidence stays unavailable. No strategy, guard or broker is involved.</p>
       </details>
     </section>
   );

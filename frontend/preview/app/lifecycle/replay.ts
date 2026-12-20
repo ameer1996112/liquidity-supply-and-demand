@@ -1,13 +1,21 @@
 // One hypothetical EUR/USD long trade. Money is in integer USD cents, size in
 // whole EUR, prices in integer 0.00001 USD per EUR. Frame k depends only on
-// events 0..k: nothing is sorted, looked up ahead or carried into the past.
+// events 0..k of one run: nothing is sorted, looked up ahead or carried into the
+// past. A conflicting event leaves the ledger as confirmed and, with no way to
+// reconcile it, leaves headroom and breach history unknown from then on.
 import {
   cents, dailyLimit, loss, opening, overallLimit, type Breach, type Loss,
 } from '../evaluation/account';
 
-export type Plan = Readonly<{ entry: number | null; stop: number | null; units: number | null }>;
+export type Plan = Readonly<{
+  entry: number | null;
+  stop: number | null;
+  units: number | null;
+  /** Expected commissions for both fills, in cents. */
+  costs: number | null;
+}>;
 
-type Stamp = Readonly<{ id: string; at: number }>;
+type Stamp = Readonly<{ runId: string; id: string; at: number }>;
 export type Decision = Stamp & Readonly<{ kind: 'decision'; reason: string }> & (
   | Readonly<{ side: 'buy'; outcome: 'accepted'; plan: Plan }>
   | Readonly<{ side: 'buy' | 'sell'; outcome: 'rejected' }>
@@ -19,14 +27,19 @@ export type LifecycleEvent =
   | Decision
   | Stamp & Readonly<{ kind: 'opening'; balance: number | null; reset: boolean }>
   | Fill & Readonly<{ kind: 'entry'; signalId: string }>
-  | Stamp & Readonly<{ kind: 'mark'; bid: number | null; exitCost: number | null }>
+  | Stamp & Readonly<{ kind: 'mark'; entryId: string; bid: number | null; exitCost: number | null }>
   | Fill & Readonly<{ kind: 'exit'; entryId: string }>;
+
+export type Run = Readonly<{ id: string; events: readonly LifecycleEvent[] }>;
+export type Quote = Readonly<{ markId: string; entryId: string; at: number; bid: number | null }>;
 
 type Note = Readonly<{ at: number; reason: string }>;
 
 type State = Readonly<{
   seen: readonly string[];
   lastAt: number;
+  /** Latest time on any event, refused ones included. */
+  clock: number;
   opened: boolean;
   balance: number | null;
   booked: number | null;
@@ -42,6 +55,7 @@ type State = Readonly<{
 }>;
 
 export type Frame = Readonly<{
+  runId: string;
   event: LifecycleEvent;
   refusal: string | null;
   issue: string | null;
@@ -49,7 +63,10 @@ export type Frame = Readonly<{
   firstRefusal: Note | null;
   decisions: readonly Decision[];
   plan: Plan | null;
+  plannedGross: number | null;
+  plannedCosts: number | null;
   plannedLoss: number | null;
+  quote: Quote | null;
   entry: State['entry'];
   exit: Fill | null;
   position: 'none' | 'open' | 'closed' | 'unknown';
@@ -60,6 +77,8 @@ export type Frame = Readonly<{
   unbooked: number | null;
   realized: number | null;
   pricePnl: number | null;
+  grossLoss: number | null;
+  totalLoss: number | null;
   pastStop: number | null;
   beyondPlan: number | null;
   daily: Loss;
@@ -67,7 +86,7 @@ export type Frame = Readonly<{
 }>;
 
 const start: State = {
-  seen: [], lastAt: -Infinity, opened: false, balance: null, booked: null, decisions: [],
+  seen: [], lastAt: -Infinity, clock: -Infinity, opened: false, balance: null, booked: null, decisions: [],
   entry: null, exit: null, day: null, dayBase: null, dayBreach: null, overallBreach: null,
   firstGap: null, firstRefusal: null,
 };
@@ -90,7 +109,7 @@ function sum(...values: (number | null)[]) {
 
 function fill(event: Fill): Fill {
   return {
-    id: event.id, at: event.at, price: price(event.price), units: size(event.units),
+    runId: event.runId, id: event.id, at: event.at, price: price(event.price), units: size(event.units),
     commission: cents(event.commission, true),
   };
 }
@@ -98,7 +117,8 @@ function fill(event: Fill): Fill {
 const complete = ({ price, units, commission }: Fill) => price !== null && units !== null && commission !== null;
 
 /** Why an event cannot be applied to what is already known, if it cannot. */
-function refuse(state: State, event: LifecycleEvent): string | null {
+function refuse(state: State, event: LifecycleEvent, runId: string): string | null {
+  if (event.runId !== runId) return 'Event belongs to a different run';
   if (!Number.isSafeInteger(event.at) || event.at < state.lastAt) return 'Event is out of time order';
   if (state.seen.includes(event.id)) return 'Event ID was already recorded';
   if (event.kind === 'opening') {
@@ -116,6 +136,9 @@ function refuse(state: State, event: LifecycleEvent): string | null {
   }
   if (!state.entry || state.exit) {
     return event.kind === 'mark' ? 'No open position to value' : 'No open position to close';
+  }
+  if (event.kind === 'mark') {
+    return event.entryId === state.entry.id ? null : 'Mark does not match the open position';
   }
   if (event.kind === 'exit') {
     if (event.entryId !== state.entry.id) return 'Exit fill does not match the open position';
@@ -172,20 +195,22 @@ function apply(state: State, event: LifecycleEvent): { next: State; issue: strin
   }
 }
 
-function step(previous: State, event: LifecycleEvent): { state: State; frame: Frame } {
-  const refusal = refuse(previous, event);
+function step(previous: State, event: LifecycleEvent, runId: string): { state: State; frame: Frame } {
+  const refusal = refuse(previous, event, runId);
   let state = previous;
   let issue: string | null = null;
   if (!refusal) {
     const applied = apply(previous, event);
     issue = applied.issue;
     state = { ...applied.next, seen: [...previous.seen, event.id], lastAt: event.at };
-    // Yesterday's baseline expires even when no new reset is recorded.
-    if (state.day !== null && dayOf(event.at) !== state.day && state.dayBase !== null) {
-      state = { ...state, dayBase: null };
-      issue ??= 'UTC reset unconfirmed';
-    }
   }
+  // Time only moves forward. Once any event is dated after the baseline's day,
+  // that baseline is stale, whether or not the event could be applied.
+  const clock = Number.isSafeInteger(event.at) ? Math.max(state.clock, event.at) : state.clock;
+  const expired = state.dayBase !== null && dayOf(clock) !== state.day;
+  const dayBase = expired ? null : state.dayBase;
+  if (expired && !refusal) issue ??= 'UTC reset unconfirmed';
+  state = { ...state, clock };
 
   const { entry, exit } = state;
   const position = !entry ? 'none' : !exit ? 'open'
@@ -198,14 +223,16 @@ function step(previous: State, event: LifecycleEvent): { state: State; frame: Fr
   const unbooked = flat ? 0 : mark ? cents(mark.exitCost, true) : null;
   const equity = sum(state.balance, floating, unbooked === null ? null : -unbooked);
 
-  const daily = loss(state.dayBase, dailyLimit, equity, event.at, state.dayBreach);
-  const overall = loss(opening, overallLimit, equity, event.at, state.overallBreach);
+  // Disputed evidence cannot establish room or a new breach. Confirmed ones stay.
+  const observed = refusal || state.firstRefusal ? null : equity;
+  const daily = loss(dayBase, dailyLimit, observed, event.at, state.dayBreach);
+  const overall = loss(opening, overallLimit, observed, event.at, state.overallBreach);
   const note = (reason: string | null) => reason ? { at: event.at, reason } : null;
   state = {
     ...state,
     dayBreach: daily.firstBreach,
     overallBreach: overall.firstBreach,
-    firstGap: state.firstGap ?? note(issue),
+    firstGap: state.firstGap ?? note(refusal ?? issue ?? (expired ? 'UTC reset unconfirmed' : null)),
     firstRefusal: state.firstRefusal ?? note(refusal),
   };
 
@@ -214,31 +241,38 @@ function step(previous: State, event: LifecycleEvent): { state: State; frame: Fr
   const plan = accepted?.outcome === 'accepted' ? accepted.plan : null;
   const planEntry = price(plan?.entry ?? null);
   const stop = price(plan?.stop ?? null);
-  const risk = planEntry !== null && stop !== null && stop < planEntry
+  const plannedGross = planEntry !== null && stop !== null && stop < planEntry
     ? move(stop, planEntry, size(plan?.units ?? null)) : null;
+  const plannedCosts = cents(plan?.costs ?? null, true);
+  const plannedLoss = sum(plannedGross, plannedCosts);
 
   const realized = state.balance === null ? null : state.balance - opening;
   const closed = position === 'closed';
   const pricePnl = closed ? move(entry!.price, exit!.price, exit!.units) : null;
   const slip = closed ? move(exit!.price, stop, exit!.units) : null;
+  const totalLoss = closed && realized !== null ? -realized : null;
+  // The quote that values this step, never an earlier one.
+  const quote = mark && entry
+    ? { markId: mark.id, entryId: mark.entryId, at: mark.at, bid: price(mark.bid) } : null;
 
   return {
     state,
     frame: {
-      event, refusal, issue, firstGap: state.firstGap, firstRefusal: state.firstRefusal,
-      decisions: state.decisions, plan, plannedLoss: risk, entry, exit, position,
+      runId, event, refusal, issue, firstGap: state.firstGap, firstRefusal: state.firstRefusal,
+      decisions: state.decisions, plan, plannedGross, plannedCosts, plannedLoss, quote, entry, exit, position,
       balance: state.balance, equity, floating, booked: state.booked, unbooked, realized, pricePnl,
+      grossLoss: pricePnl === null ? null : -pricePnl, totalLoss,
       pastStop: slip === null ? null : Math.max(0, slip),
-      beyondPlan: !closed || realized === null || risk === null ? null : Math.max(0, -realized - risk),
+      beyondPlan: totalLoss === null || plannedLoss === null ? null : Math.max(0, totalLoss - plannedLoss),
       daily, overall,
     },
   };
 }
 
-export function replay(events: readonly LifecycleEvent[]): Frame[] {
+export function replay({ id, events }: Run): Frame[] {
   let state = start;
   return events.map(event => {
-    const result = step(state, event);
+    const result = step(state, event, id);
     state = result.state;
     return result.frame;
   });

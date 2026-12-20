@@ -45,49 +45,85 @@ describe('Trade lifecycle view', () => {
 
   it('connects the decision to the final loss and headroom', () => {
     expect(view.querySelector('header')?.textContent).toContain('$50,000.00');
+    expect(view.querySelector('.lifecycle-run')?.textContent).toBe('Run ID synthetic-eurusd-lifecycle.v2.a');
     expect(account('Equity')).toBe('$49,970.00');
     expect(account('Realized P&L')).toBe('−$30.00');
     expect(account('Planned loss')).toBe('$25.00');
+    expect([fact('Planned risk', 'Planned gross loss'), fact('Planned risk', 'Planned costs'), fact('Planned risk', 'Planned total')])
+      .toEqual(['$20.00', '$5.00', '$25.00']);
+    expect(['Realized gross loss', 'Realized costs', 'Realized total loss', 'Loss beyond plan']
+      .map(label => fact('Costs and result', label))).toEqual(['$25.00', '$5.00', '$30.00', '$5.00']);
     expect(fact('Daily loss', 'Headroom')).toBe('+$970.00');
     expect(fact('Overall loss', 'Headroom')).toBe('+$1,970.00');
-    expect(fact('Costs and result', 'Loss beyond plan')).toBe('$5.00');
+    expect(fact('Exit fill', 'Closes fill')).toBe('synthetic-lifecycle-entry');
+    expect(fact('Breach history', 'Breach history completeness')).toBe('No gap recorded');
+    expect(region('Valuation quote').textContent).toContain('No exit-side quote values this step.');
     expect(region('Signal decisions').textContent).toContain('synthetic-lifecycle-rejected · No fill');
     expect(status().getAttribute('data-state')).toBe('over-plan');
     expect(rows()).toHaveLength(6);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('rewinds to the floating mark without any exit evidence', () => {
+  it('shows the linked quote at the mark, without any exit evidence', () => {
     click('Previous step');
     expect(account('Equity')).toBe('$49,985.00');
-    expect(account('Floating P&L')).toBe('−$11.00');
-    expect(account('Planned loss')).toBe('$25.00');
+    expect(account('Balance')).toBe('$49,997.50');
+    expect(account('Floating P&L')).toBe('−$10.00');
+    expect(fact('Valuation quote', 'Exit-side bid')).toBe('1.08420');
+    expect(fact('Valuation quote', 'Mark ID')).toBe('synthetic-lifecycle-mark');
+    expect(fact('Valuation quote', 'Values fill')).toBe('synthetic-lifecycle-entry');
+    expect(fact('Entry fill', 'Fill ID')).toBe('synthetic-lifecycle-entry');
     expect(rows()).toHaveLength(5);
-    expect(view.textContent).not.toMatch(/1\.08260|10:15:00|49,970/);
+    expect(view.innerHTML).not.toMatch(/1\.08270|10:15:00|49,970|synthetic-lifecycle-exit|beyond planned/);
     click('Previous step');
     expect(account('Equity')).toBe('Unavailable');
-    expect(view.textContent).not.toMatch(/1\.08410|49,985/);
-    click('Inspect step 1');
-    expect(account('Planned loss')).toBe('Unavailable');
-    expect(view.textContent).not.toMatch(/synthetic-lifecycle-accepted|1\.08520/);
+    expect(view.innerHTML).not.toMatch(/1\.08420|49,985|synthetic-lifecycle-mark/);
     click('Latest step');
     expect(account('Equity')).toBe('$49,970.00');
   });
 
-  it('shows a refused fill with no position', () => {
-    choose('rejected');
+  it.each(['a', 'b', 'c', 'd'])('gives nothing away at the first step of run %s', key => {
+    choose(key);
+    click('Inspect step 1');
+    expect(account('Planned loss')).toBe('Unavailable');
+    expect(view.querySelector('.eval-nav')?.textContent).toContain('Step 1');
+    expect(view.querySelector('.eval-nav')?.textContent).not.toContain('/');
+    expect(Array.from(view.querySelectorAll('option'), option => option.textContent))
+      .toEqual(['Run A', 'Run B', 'Run C', 'Run D']);
+    // The assumptions text is the same at every step and in every run.
+    const page = view.querySelector('.evaluation')!.cloneNode(true) as Element;
+    page.querySelector('details')!.remove();
+    expect(page.textContent).not.toMatch(
+      /synthetic-lifecycle-(?!opening)|rejected|refused|insufficient|unknown|stopped|beyond planned|1\.08|49,9/i,
+    );
+  });
+
+  it('shows a refused fill with no position and no headroom', () => {
+    choose('b');
     expect(status().textContent).toContain('Fill claims a rejected signal');
     expect(fact('Position', 'State')).toBe('No position');
     expect(region('Entry fill').textContent).toContain('No entry fill recorded.');
     expect(account('Equity')).toBe('$50,000.00');
+    expect(fact('Daily loss', 'Headroom')).toBe('Unavailable');
+    expect(fact('Overall loss', 'Headroom')).toBe('Unavailable');
+    expect(region('Daily loss').textContent).toContain('First observed breachUnknown');
+    expect(fact('Breach history', 'Breach history completeness')).toBe('Unknown');
     expect(rows()).toHaveLength(3);
+    click('Previous step');
+    expect(fact('Daily loss', 'Headroom')).toBe('+$1,000.00');
+    expect(fact('Breach history', 'Breach history completeness')).toBe('No gap recorded');
   });
 
-  it('keeps missing exit cost unavailable', () => {
-    choose('cost');
+  it('keeps missing evidence unavailable', () => {
+    choose('c');
+    click('Inspect step 5');
+    expect(fact('Valuation quote', 'Exit-side bid')).toBe('Unavailable');
+    expect(account('Equity')).toBe('Unavailable');
+    choose('d');
     expect(account('Balance')).toBe('Unavailable');
     expect(account('Equity')).toBe('Unavailable');
     expect(account('Realized P&L')).toBe('Unavailable');
+    expect(fact('Costs and result', 'Realized total loss')).toBe('Unavailable');
     expect(fact('Overall loss', 'Headroom')).toBe('Unavailable');
     expect(fact('Exit fill', 'Commission')).toBe('Unavailable');
   });

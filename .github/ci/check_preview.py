@@ -37,8 +37,8 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
             assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
-            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 42
-            assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 4
+            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 55
+            assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -320,9 +320,10 @@ async def check_evaluation(page: Page, output: Path, device: str) -> None:
 async def check_lifecycle(page: Page, output: Path, device: str) -> None:
     open_view = page.get_by_role("button", name="Trade lifecycle", exact=True)
     panel = page.get_by_role("region", name="Trade lifecycle")
-    selector = panel.get_by_role("combobox", name="Scenario")
+    selector = panel.get_by_role("combobox", name="Run")
     status = panel.get_by_role("status")
     rows = panel.get_by_role("region", name="Lifecycle events").locator("tbody tr")
+    quote = panel.get_by_role("region", name="Valuation quote", exact=True)
 
     def fact(region: str, label: str) -> Locator:
         return panel.get_by_role("region", name=region, exact=True).locator(f"dt:text-is('{label}') + dd")
@@ -340,10 +341,11 @@ async def check_lifecycle(page: Page, output: Path, device: str) -> None:
 
     async def contained() -> None:
         assert await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
-            ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history, .lifecycle-stage, .research-views button')]
+            ...document.querySelectorAll('.evaluation, .eval-limit, .eval-history, .lifecycle-stage, '
+                + '.lifecycle-run, .research-views button')]
             .every(el => el.scrollWidth <= el.clientWidth + 1)""")
 
-    # Independent expected evidence after each of the six steps.
+    # Independent expected evidence after each of the six steps of run A.
     missing = "Unavailable"
     steps = (
         ("$50,000.00", missing, "+$1,000.00", "+$2,000.00"),
@@ -353,12 +355,12 @@ async def check_lifecycle(page: Page, output: Path, device: str) -> None:
         ("$49,985.00", "$25.00", "+$985.00", "+$1,985.00"),
         ("$49,970.00", "$25.00", "+$970.00", "+$1,970.00"),
     )
-    # Status, balance, equity, position and event count at the end of each case.
+    # Status, balance, equity, position, event count, daily and overall room, completeness.
     cases = {
-        "complete": ("over-plan", "$49,970.00", "$49,970.00", "Closed", 6),
-        "rejected": ("incomplete", "$50,000.00", "$50,000.00", "No position", 3),
-        "quote": ("incomplete", "$49,970.00", "$49,970.00", "Closed", 6),
-        "cost": ("incomplete", missing, missing, "Closed", 6),
+        "a": ("over-plan", "$49,970.00", "$49,970.00", "Closed", 6, "+$970.00", "+$1,970.00", "No gap recorded"),
+        "b": ("incomplete", "$50,000.00", "$50,000.00", "No position", 3, missing, missing, "Unknown"),
+        "c": ("incomplete", "$49,970.00", "$49,970.00", "Closed", 6, "+$970.00", "+$1,970.00", "Unknown"),
+        "d": ("incomplete", missing, missing, "Closed", 6, missing, missing, "Unknown"),
     }
     baseline = {}
     for run in range(2):
@@ -366,52 +368,78 @@ async def check_lifecycle(page: Page, output: Path, device: str) -> None:
             response = await page.reload()
             assert response and response.status == 200
         await open_view.click()
-        await expect(selector).to_have_value("complete")
-        await expect(selector.locator("option")).to_have_count(len(cases))
+        await expect(selector).to_have_value("a")
+        await expect(selector.locator("option")).to_have_text(["Run A", "Run B", "Run C", "Run D"])
         await expect(page.locator("[data-signal-id], [data-candle]")).to_have_count(0)
-        for name, (state, balance, equity, position, count) in cases.items():
+        for name, (state, balance, equity, position, count, day, total, history) in cases.items():
             await selector.select_option(name)
+            await expect(panel.locator(".lifecycle-run code")).to_have_text(f"synthetic-eurusd-lifecycle.v2.{name}")
             await expect(status).to_have_attribute("data-state", state)
             await expect(account("Balance")).to_have_text(balance)
             await expect(account("Equity")).to_have_text(equity)
             await expect(fact("Position", "State")).to_have_text(position)
             await expect(rows).to_have_count(count)
+            await expect(fact("Daily loss", "Headroom")).to_have_text(day)
+            await expect(fact("Overall loss", "Headroom")).to_have_text(total)
+            await expect(fact("Breach history", "Breach history completeness")).to_have_text(history)
             await contained()
             evidence = await panel.inner_text()
             if run:
                 assert evidence == baseline[name], (device, name, "reload changed lifecycle evidence")
                 continue
             baseline[name] = evidence
-            await capture(name)
+            await capture(f"run-{name}")
+            await capture(f"run-{name}-limits", panel.locator(".eval-limits"))
             if device == "mobile":
-                await capture(f"{name}-evidence", panel.locator(".lifecycle-stages"))
-                await capture(f"{name}-events", panel.locator(".eval-history"))
+                await capture(f"run-{name}-evidence", panel.locator(".lifecycle-stages"))
+                await capture(f"run-{name}-events", panel.locator(".eval-history"))
 
-    await selector.select_option("complete")
+    await selector.select_option("a")
     await expect(account("Realized P&L")).to_have_text("−$30.00")
-    await expect(fact("Costs and result", "Loss beyond plan")).to_have_text("$5.00")
+    for region, label, value in (
+        ("Planned risk", "Planned gross loss", "$20.00"),
+        ("Planned risk", "Planned costs", "$5.00"),
+        ("Planned risk", "Planned total", "$25.00"),
+        ("Costs and result", "Realized gross loss", "$25.00"),
+        ("Costs and result", "Realized costs", "$5.00"),
+        ("Costs and result", "Realized total loss", "$30.00"),
+        ("Costs and result", "Loss beyond plan", "$5.00"),
+    ):
+        await expect(fact(region, label)).to_have_text(value)
     await capture("result", panel.locator(".lifecycle-stages"))
     await panel.get_by_role("button", name="Inspect step 1", exact=True).click()
     for number, (equity, planned, day, total) in enumerate(steps, 1):
         if number > 1:
             await panel.get_by_role("button", name="Next step").click()
         await expect(rows).to_have_count(number)
+        await expect(panel.locator(".eval-nav")).to_contain_text(f"Step {number}")
+        await expect(panel.locator(".eval-nav")).not_to_contain_text("/")
         await expect(account("Equity")).to_have_text(equity)
         await expect(account("Planned loss")).to_have_text(planned)
         await expect(fact("Daily loss", "Headroom")).to_have_text(day)
         await expect(fact("Overall loss", "Headroom")).to_have_text(total)
+        await expect(quote.locator("dt")).to_have_count(3 if number == 5 else 0)
+        if number < 3:
+            await expect(panel).not_to_contain_text(re.compile(r"synthetic-lifecycle-accepted|1\.08320"))
+        if number < 5:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08420|49,985|synthetic-lifecycle-mark"))
         if number < 6:
-            await expect(panel).not_to_contain_text(re.compile(r"1\.08260|10:15:00|49,970"))
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08270|10:15:00|49,970|synthetic-lifecycle-exit"))
     await panel.get_by_role("button", name="Previous step").click()
-    await expect(account("Floating P&L")).to_have_text("−$11.00")
-    await expect(account("Balance")).to_have_text("$49,998.00")
+    await expect(account("Floating P&L")).to_have_text("−$10.00")
+    await expect(account("Balance")).to_have_text("$49,997.50")
+    await expect(fact("Valuation quote", "Exit-side bid")).to_have_text("1.08420")
+    await expect(fact("Valuation quote", "Mark ID")).to_have_text("synthetic-lifecycle-mark")
+    await expect(fact("Valuation quote", "Values fill")).to_have_text("synthetic-lifecycle-entry")
+    await contained()
     await capture("floating")
-    await selector.select_option("rejected")
+    await capture("quote", quote)
+    await selector.select_option("b")
     await expect(status).to_contain_text("Fill claims a rejected signal")
     await expect(panel.get_by_role("region", name="Entry fill")).to_contain_text("No entry fill recorded.")
     await page.get_by_role("button", name="Signal examples").click()
     await expect(page.locator("[data-signal-id]")).to_have_count(2)
-    print(f"- {device} passed six lifecycle steps and four cases before and after reload, with no future or rejected fill.")
+    print(f"- {device} passed six lifecycle steps and four runs before and after reload, with no future or rejected fill.")
 
 
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:

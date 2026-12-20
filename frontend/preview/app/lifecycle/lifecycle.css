@@ -1,6 +1,10 @@
 /* Additions to the shared evaluation styles. */
 .evaluation [data-state='over-plan'] { --state: var(--to-warning); }
+.lifecycle-run { font-size: 0.75rem; overflow-wrap: anywhere; }
+.lifecycle-run code { font-family: var(--font-mono); color: var(--to-text-primary); margin-left: 0.5rem; }
 .lifecycle-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.lifecycle-stages > :last-child { grid-column: 1 / -1; }
+.lifecycle-stages > :last-child dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); column-gap: 2rem; }
 .lifecycle-stage { padding: 0.875rem 1rem; font-size: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
 .lifecycle-stage > p { margin-top: 0.625rem; }
 .lifecycle-stage dl div { display: flex; justify-content: space-between; gap: 0.75rem; margin-top: 0.5rem; }
