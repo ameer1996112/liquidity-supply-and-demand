@@ -1,5 +1,7 @@
 # Bugs
 
+- 2026-12-20 | `frontend/preview/app/unified/join.ts` and `lifecycle/replay.ts` | Synthetic replay accepted some unusable ask values, and booked long trades with unusable fill sizes, charging commission and leaving the position unknown. Both are now refused before the ledger changes. `join.test.ts` and `replay.test.ts` cover both directions.
+
 - 2026-12-19 | `src/api_dashboard.py` | A partial account list could make a valid zero for one account look like zero open positions across all accounts. Require an exact count of active, trading-enabled profiles and a distinct integer ID for each before requesting history or positions. `tests/api/test_api_dashboard_summary.py` covers truncation and recovery when only the omitted account has an open position.
 
 - 2026-12-19 | `src/api_dashboard.py` | Signals with a future close could enter P&L, counts and win rates early. Compare the UTC instant to the snapshot before aggregating. `tests/api/test_api_dashboard_summary.py` covers equivalent offsets, the exact close and mixed accounts.

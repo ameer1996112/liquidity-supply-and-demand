@@ -1,5 +1,9 @@
 # Worklog
 
+## 2026-12-20 — DEV-S8 unusable asks and long fill sizes
+
+Synthetic Strategy Replay now refuses an explicitly unusable ask price, and an unusable fill size in either direction, before the ledger changes. Missing values remain missing evidence. Every candle of Runs A–I reports the same results as before apart from the producer source digests. Rules and limits are in `docs/synthetic-replay.md`. Pine, dependencies, integrations and execution paths are unchanged.
+
 ## 2026-12-19 — DEV-S1 TradeOps workspace audit and cleanup
 
 Continued the existing preview from #100. Reviewed both dashboard entry points, Next routes and rewrites, static and dynamic imports, tests, worker startup and adapter selection. Paths under `components/`, `hooks/` and `lib/` refer to `frontend/src/`. The frontend import graph has 18 local modules reachable from the preview and no unresolved dynamic imports. Absence from that graph alone does not establish safe deletion.
