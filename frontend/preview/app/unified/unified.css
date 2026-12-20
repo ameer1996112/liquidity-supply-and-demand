@@ -1,4 +1,11 @@
 /* Additions to the shared evaluation and inspector styles. */
+.unified-identity { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.unified-download {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.875rem;
+  border: 1px solid var(--to-border); border-radius: 0.5rem; background: var(--to-surface-raised);
+  color: var(--to-text-primary); font-weight: 500;
+}
+.unified-download:hover { color: var(--to-warning); }
 .unified-levels { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.625rem 1rem 0.875rem; font: 500 0.6875rem var(--font-mono); }
 
 .unified-journal td:last-child { width: 40%; }
