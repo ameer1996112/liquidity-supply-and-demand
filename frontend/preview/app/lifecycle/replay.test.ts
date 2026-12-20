@@ -32,6 +32,43 @@ const unknownRoom = (frame: Frame) => {
   expect(frame.firstGap).not.toBeNull();
 };
 
+describe('short direction', () => {
+  // The same fixture mirrored around the entry: stop above, valued at the ask.
+  const sell = { ...accepted, side: 'sell', plan: { ...accepted.plan, stop: 108_720 } } as const;
+  const filled = { ...entry };
+  const valued = { kind: 'mark', runId: RUN, id: mark.id, at: mark.at, entryId: entry.id, ask: 108_620, exitCost: 250 } as const;
+  const closed = { ...exit, price: 108_770 };
+
+  it('mirrors the long arithmetic', () => {
+    const frames = play([open, rejected, sell, filled, valued, closed]);
+    expect(frames[4]).toMatchObject({
+      direction: 'short', floating: -1_000, equity: 4_998_500,
+      quote: { markId: mark.id, entryId: entry.id, at: mark.at, ask: 108_620 },
+    });
+    expect(frames[5]).toMatchObject({
+      position: 'closed', plannedGross: 2_000, plannedLoss: 2_500, pricePnl: -2_500, grossLoss: 2_500,
+      totalLoss: 3_000, pastStop: 500, beyondPlan: 500, balance: 4_997_000,
+    });
+  });
+
+  it('never uses the other side of a quote', () => {
+    const bidOnly = last([open, rejected, sell, filled, { ...mark, bid: 108_420 }]);
+    expect([bidOnly.floating, bidOnly.equity, bidOnly.issue]).toEqual([null, null, 'Floating P&L unavailable']);
+    const askOnly = last([open, rejected, accepted, entry, valued]);
+    expect([askOnly.floating, askOnly.equity, askOnly.issue]).toEqual([null, null, 'Floating P&L unavailable']);
+  });
+
+  it('plans no loss for a stop on the winning side', () => {
+    const wrong = last([open, { ...sell, plan: { ...sell.plan, stop: 108_320 } }]);
+    expect([wrong.direction, wrong.plannedGross, wrong.plannedLoss]).toEqual(['short', null, null]);
+  });
+
+  it('gets no direction from a rejected signal', () => {
+    expect(last([open, rejected]).direction).toBeNull();
+    expect(last([open, rejected, accepted]).direction).toBe('long');
+  });
+});
+
 describe('complete synthetic lifecycle', () => {
   const frames = play(trade);
 

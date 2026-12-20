@@ -284,3 +284,177 @@ it('uses one versioned run ID across candles, quotes and events', () => {
     for (const item of [...run.candles, ...run.quotes, ...run.events]) expect(item.runId).toBe(run.id);
   }
 });
+
+describe('short trade, Run I', () => {
+  // Sells 10,000 EUR at the bid, is valued and bought back at the ask. A
+  // 0.00001 move is 10 cents, and each fill costs 250 cents.
+  const [decided, held, closed] = [13, 14, 15].map(count => replayRun(runs.i, count));
+
+  it('records the short decision at the observation close without a fill', () => {
+    expect(decided.observation).toMatchObject({
+      state: 'observed', zone: { side: 'supply' }, plan: { side: 'short', price: 108_454, stop: 108_554, target: 108_254 },
+    });
+    expect(decided.account).toMatchObject({
+      direction: 'short', position: 'none', entry: null, balance: 5_000_000, equity: 5_000_000,
+      plannedGross: 1_000, plannedCosts: 500, plannedLoss: 1_500,
+    });
+    expect([decided.account.daily.headroom, decided.account.overall.headroom]).toEqual([100_000, 200_000]);
+    expect(titles(decided, 13)).toEqual(['First touch', 'Directional close observed', 'Sell accepted']);
+  });
+
+  it('gains as the ask falls below the entry bid', () => {
+    expect(held.account).toMatchObject({
+      position: 'open', balance: 4_999_750, floating: 1_000, unbooked: 250, equity: 5_000_500, realized: -250,
+      entry: { price: 108_454, units: 10_000 }, exit: null, quote: { ask: 108_354, at: clockAt(9, 10) },
+    });
+    expect([held.account.daily.headroom, held.account.daily.consumed, held.account.overall.headroom])
+      .toEqual([100_500, 0, 200_500]);
+    expect(held.journal.find(row => row.title === 'Floating mark')?.detail).toBe('Exit-side ask 1.08354.');
+  });
+
+  it('buys back past the stop and loses $5 more than planned', () => {
+    expect(closed.account).toMatchObject({
+      position: 'closed', exit: { price: 108_604 }, balance: 4_998_000, equity: 4_998_000, floating: 0,
+      pricePnl: -1_500, grossLoss: 1_500, booked: 500, totalLoss: 2_000, realized: -2_000,
+      plannedLoss: 1_500, pastStop: 500, beyondPlan: 500, firstGap: null, firstRefusal: null,
+    });
+    expect([closed.account.daily.headroom, closed.account.overall.headroom]).toEqual([98_000, 198_000]);
+    expect(closed.observation.exit).toEqual({ bar: 14, kind: 'stop' });
+  });
+
+  it('lists the quote behind each fill and mark with the side it used', () => {
+    expect(closed.quoteEvidence.map(({ role, pricedAt, quote: { bid, ask } }) => [role, pricedAt, bid, ask])).toEqual([
+      ['entry', 'bid', 108_454, 108_462], ['mark', 'ask', 108_346, 108_354], ['exit', 'ask', 108_596, 108_604],
+    ]);
+    expect(decided.quoteEvidence).toEqual([]);
+    expect(held.quoteEvidence).toHaveLength(2);
+    expect(latest(runs.a).quoteEvidence.map(item => item.pricedAt)).toEqual(['ask', 'bid', 'bid']);
+  });
+
+  /** Run I marked at `ask`, with the second candle closing at the matching bid. */
+  const marked = (ask: number) => edit(
+    requote(recandle(runs.i, 13, {
+      high: Math.max(108_470, ask - 8), low: Math.min(108_340, ask - 8), close: ask - 8,
+    }), 'short-mark', { bid: ask - 8, ask }),
+    'mark', { ask },
+  );
+
+  it.each([
+    ['favorable', 108_254, 2_000, 5_001_500],
+    ['unchanged', 108_454, 0, 4_999_500],
+    ['adverse', 108_504, -500, 4_999_000],
+    ['adverse past the stop', 108_604, -1_500, 4_998_000],
+  ])('values a %s move at the ask', (_, ask, floating, equity) => {
+    expect(replayRun(marked(ask), 14).account).toMatchObject({ floating, equity, firstRefusal: null });
+  });
+
+  it('realizes a favorable exit as profit, inside plan', () => {
+    const target = edit(
+      requote(recandle(runs.i, 14, { high: 108_350, low: 108_240, close: 108_250 }), 'short-exit',
+        { bid: 108_246, ask: 108_254 }),
+      'exit', { price: 108_254 },
+    );
+    expect(latest(target).account).toMatchObject({
+      position: 'closed', pricePnl: 2_000, realized: 1_500, balance: 5_001_500, pastStop: 0, beyondPlan: 0,
+    });
+    expect([latest(target).account.daily.headroom, latest(target).account.overall.headroom]).toEqual([101_500, 201_500]);
+  });
+
+  it('is the same at each step whatever comes later', () => {
+    const changed = edit(
+      requote(recandle(runs.i, 14, { open: 1, high: 9, low: 1, close: 2 }), 'short-exit', { bid: 1, ask: 2 }),
+      'exit', { price: 2 },
+    );
+    for (let count = 1; count <= 14; count++) expect(replayRun(changed, count)).toEqual(replayRun(runs.i, count));
+    for (let count = 1; count <= 12; count++) expect(replayRun(runs.i, count).account.direction).toBeNull();
+  });
+});
+
+describe('short signals and evidence that are refused', () => {
+  const sellId = 'synthetic-replay-accepted-sell';
+  const noFill = (run: Run) => {
+    for (const snapshot of steps(run)) {
+      expect(snapshot.account).toMatchObject({ entry: null, exit: null, position: 'none', balance: 5_000_000 });
+      expect(snapshot.quoteEvidence).toEqual([]);
+    }
+  };
+
+  it('never fills a rejected short signal', () => {
+    const rejected = edit(runs.i, sellId, { outcome: 'rejected' });
+    noFill(rejected);
+    expect(latest(rejected).account.direction).toBeNull();
+    expect(refusals(latest(rejected))[0]).toBe('Fill claims a rejected signal.');
+  });
+
+  it('refuses a short fill that claims the rejected early buy', () => {
+    const claimed = edit(runs.i, 'entry', { signalId: 'synthetic-replay-rejected-early-buy' });
+    noFill(claimed);
+    expect(refusals(latest(claimed))[0]).toBe('Fill claims a rejected signal.');
+  });
+
+  it('refuses a short acceptance of a long observation', () => {
+    const forced = edit(runs.a, 'synthetic-replay-accepted-buy', { side: 'sell' });
+    noFill(forced);
+    expect(refusals(latest(forced))[0]).toBe('Only a short observation can be accepted.');
+  });
+
+  it('refuses a short acceptance before the observation closed', () => {
+    const early = edit(runs.i, sellId, { at: clockAt(9, 4, 59) });
+    noFill(early);
+    expect(refusals(latest(early))[0]).toBe('V3 had recorded no directional observation at this time.');
+  });
+
+  it.each([
+    ['is crossed', { ask: 108_453 }, 'Quote is crossed'],
+    ['has a bid outside its candle', { bid: 108_000 }, 'Quote conflicts with its candle'],
+    ['belongs to another run', { runId: runs.a.id }, 'Quote belongs to a different run'],
+    ['is stamped at another time', { at: clockAt(9, 5, 2) }, 'Quote time does not match the evidence'],
+    ['is missing', { id: 'elsewhere' }, 'No quote supports this evidence'],
+    ['has no bid', { bid: null }, 'Entry fill price does not match its quote'],
+  ])('refuses the short entry when its quote %s', (_, change, reason) => {
+    const bad = requote(runs.i, 'short-entry', change);
+    noFill(bad);
+    expect(refusals(latest(bad))[0]).toBe(`${reason}.`);
+  });
+
+  it('refuses a short entry priced at the ask', () => {
+    const wrong = edit(runs.i, 'entry', { price: 108_462 });
+    noFill(wrong);
+    expect(refusals(latest(wrong))[0]).toBe('Entry fill price does not match its quote.');
+  });
+
+  it.each([
+    ['is priced at the bid', edit(runs.i, 'exit', { price: 108_596 }), 'Exit fill price does not match its quote'],
+    ['has a crossed quote', requote(runs.i, 'short-exit', { ask: 108_595 }), 'Quote is crossed'],
+    ['has no ask', requote(runs.i, 'short-exit', { ask: null }), 'Exit fill price does not match its quote'],
+    ['has no bid to check the ask', requote(runs.i, 'short-exit', { bid: null }), 'Quote has no bid to check its ask against'],
+  ])('keeps the short open and headroom unknown when its exit %s', (_, bad, reason) => {
+    const end = latest(bad);
+    expect(refusals(end)).toEqual([`${reason}.`]);
+    expect(end.account).toMatchObject({ position: 'open', exit: null, balance: 4_999_750, equity: null });
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+    expect(end.quoteEvidence.map(item => item.role)).toEqual(['entry', 'mark']);
+  });
+
+  it('never values a short from the bid', () => {
+    const bidOnly = edit(runs.i, 'mark', { ask: undefined, bid: 108_346 });
+    const held = replayRun(bidOnly, 14);
+    expect(held.account).toMatchObject({ position: 'open', floating: null, equity: null, quote: { ask: null } });
+    expect(held.account.firstGap?.reason).toBe('Floating P&L unavailable');
+    expect(held.account.daily.headroom).toBeNull();
+  });
+
+  it.each([
+    ['no quote at the close', { ...runs.i, events: runs.i.events.filter(event => event.kind !== 'mark') }, 14],
+    ['no ask on the mark', edit(requote(runs.i, 'short-mark', { ask: null }), 'mark', { ask: null }), 14],
+    ['no exit cost on the mark', edit(runs.i, 'mark', { exitCost: null }), 14],
+    ['no entry commission', edit(runs.i, 'entry', { commission: null }), 14],
+    ['no exit commission', edit(runs.i, 'exit', { commission: null }), 15],
+    ['no exit price', edit(requote(runs.i, 'short-exit', { ask: null }), 'exit', { price: null }), 15],
+  ])('leaves figures unavailable with %s', (_, missing, count) => {
+    const end = replayRun(missing, count);
+    expect(end.account.equity).toBeNull();
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+    expect(end.account.firstGap).not.toBeNull();
+  });
+});

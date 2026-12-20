@@ -1,12 +1,12 @@
 // Joins one run's candles, quotes and ledger evidence at a closed-candle cursor.
 // V3 rules stay in ../v3 and money stays in ../lifecycle/replay. Only candles up
 // to the cursor, and events dated no later than its close, reach either one.
-import { replay as account, type Frame as Account } from '../lifecycle/replay';
+import { replay as account, type Direction, type Frame as Account } from '../lifecycle/replay';
 import { eventNames } from '../lifecycle/dashboard';
 import { clock as barClock, price } from '../v3/cases';
 import { explain } from '../v3/inspector';
 import { replay as observe, type Frame as Observation } from '../v3/lifecycle';
-import { interval, sessionStart, type Evidence, type Run, type RunCandle } from './cases';
+import { interval, sessionStart, type Evidence, type Quote, type Run, type RunCandle } from './cases';
 
 export const closeOf = (candle: RunCandle) => candle.openAt + interval;
 
@@ -20,6 +20,18 @@ export type JournalRow = Readonly<{
   account: Account;
 }>;
 
+export type QuoteEvidence = Readonly<{
+  role: 'entry' | 'mark' | 'exit';
+  eventId: string;
+  quote: Quote;
+  /** The side this fill or valuation takes its price from. */
+  pricedAt: 'bid' | 'ask';
+}>;
+
+/** A long buys to open and sells to close. A short does the reverse. */
+const priceSide = (kind: QuoteEvidence['role'], direction: Direction | null) =>
+  (kind === 'entry') === (direction === 'short') ? 'bid' : 'ask';
+
 export type Snapshot = Readonly<{
   runId: string;
   candles: readonly RunCandle[];
@@ -27,6 +39,8 @@ export type Snapshot = Readonly<{
   observation: Observation;
   account: Account;
   journal: readonly JournalRow[];
+  /** The quotes behind the fills and marks the ledger accepted, in ledger order. */
+  quoteEvidence: readonly QuoteEvidence[];
   /** Why the replay cannot advance past these candles, if it cannot. */
   blocked: string | null;
   more: boolean;
@@ -44,6 +58,7 @@ function candleIssue(candle: RunCandle, index: number, runId: string): string | 
 /** Cross-checks an event against V3 knowledge and quotes at its own time. */
 function evidenceIssue(
   run: Run, candles: readonly RunCandle[], observations: readonly Observation[], event: Evidence,
+  direction: Direction | null,
 ): string | null {
   if (event.kind === 'opening') return null;
   if (event.kind === 'decision') {
@@ -55,7 +70,8 @@ function evidenceIssue(
         ? 'V3 recorded a diagnostic close only and strict entry did not qualify'
         : 'V3 had recorded no directional observation at this time';
     }
-    if (seen.side !== 'long') return 'Only a long observation can be accepted';
+    const wanted = event.side === 'sell' ? 'short' : 'long';
+    if (seen.side !== wanted) return `Only a ${wanted} observation can be accepted`;
     const { entry, stop } = event.plan;
     return (entry !== null && entry !== seen.price) || (stop !== null && stop !== seen.stop)
       ? 'Planned levels conflict with the V3 observation' : null;
@@ -75,9 +91,13 @@ function evidenceIssue(
     return 'Quote conflicts with its candle';
   }
   if (bid !== null && ask !== null && ask < bid) return 'Quote is crossed';
-  const claimed = event.kind === 'mark' ? event.bid : event.price;
-  return claimed !== null && claimed !== (event.kind === 'entry' ? ask : bid)
-    ? `${eventNames[event.kind]} price does not match its quote` : null;
+  const side = priceSide(event.kind, direction);
+  const claimed = event.kind === 'mark' ? event[side] ?? null : event.price;
+  if (claimed === null) return null;
+  if (claimed !== quote[side]) return `${eventNames[event.kind]} price does not match its quote`;
+  // Candles are bid prices, so only the bid ties a short's ask to its candle.
+  return direction === 'short' && side === 'ask' && bid === null
+    ? 'Quote has no bid to check its ask against' : null;
 }
 
 type Note = Pick<JournalRow, 'title' | 'detail'>;
@@ -144,11 +164,14 @@ function recorded(frame: Account): Pick<JournalRow, 'kind' | 'title' | 'detail'>
         title: `${event.side === 'buy' ? 'Buy' : 'Sell'} ${event.outcome}`,
         detail: event.reason,
       };
-    case 'mark':
+    case 'mark': {
+      const side = frame.direction === 'short' ? 'ask' : 'bid';
+      const value = frame.quote?.[side];
       return {
         kind: 'Quote evidence', title: eventNames.mark,
-        detail: detail(frame.quote?.bid == null ? '' : `Exit-side bid ${price(frame.quote.bid)}.`).trim(),
+        detail: detail(value == null ? '' : `Exit-side ${side} ${price(value)}.`).trim(),
       };
+    }
     default: {
       const fill = event.kind === 'entry' ? frame.entry! : frame.exit!;
       const at = fill.price === null ? 'an unavailable price' : price(fill.price);
@@ -168,7 +191,8 @@ export function replayRun(run: Run, count: number): Snapshot {
   const events: Evidence[] = [];
   // Stand-ins for a quote that was never authored. They carry no price.
   const gaps = new Set<Evidence>();
-  const verify = (event: Evidence) => gaps.has(event) ? null : evidenceIssue(run, candles, observations, event);
+  const verify = (event: Evidence, direction: Direction | null) =>
+    gaps.has(event) ? null : evidenceIssue(run, candles, observations, event, direction);
   const settle = () => account({ id: run.id, events }, verify);
   let frames: Account[] = [];
   let next = 0;
@@ -209,6 +233,12 @@ export function replayRun(run: Run, count: number): Snapshot {
   });
 
   const last = frames.at(-1)!;
+  // Only accepted events: verification has already tied each to its own quote.
+  const quoteEvidence: QuoteEvidence[] = frames.flatMap(({ event, refusal, direction }) => {
+    if (refusal || gaps.has(event) || (event.kind !== 'entry' && event.kind !== 'mark' && event.kind !== 'exit')) return [];
+    const quote = run.quotes.find(item => item.id === (event as Evidence).quoteId)!;
+    return [{ role: event.kind, eventId: event.id, quote, pricedAt: priceSide(event.kind, direction) }];
+  });
   return {
     runId: run.id,
     candles,
@@ -216,6 +246,7 @@ export function replayRun(run: Run, count: number): Snapshot {
     observation: observations.at(-1)!,
     account: gaps.has(last.event) ? { ...last, quote: null } : last,
     journal,
+    quoteEvidence,
     blocked,
     more: !blocked && candles.length < run.candles.length,
   };

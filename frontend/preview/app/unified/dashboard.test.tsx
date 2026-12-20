@@ -114,7 +114,7 @@ describe('Strategy replay view', () => {
     expectStart();
   });
 
-  it.each(['b', 'c', 'd', 'e', 'f', 'g', 'h'])('selecting run %s from a late candle starts at its first', key => {
+  it.each(['b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])('selecting run %s from a late candle starts at its first', key => {
     latest();
     choose(key);
     expectStart();
@@ -168,6 +168,41 @@ describe('Strategy replay view', () => {
     click('Inspect candle 13: Buy accepted');
     expect(candles()).toBe(13);
     expect(account('Equity')).toBe('$50,000.00');
+  });
+
+  it('shows the whole short trade, from signal to loss room', () => {
+    choose('i');
+    latest();
+    expect(candles()).toBe(15);
+    expect(levels()).toEqual(['stop', 'target', 'entry', 'exit']);
+    expect([decision('Direction'), decision('Hypothetical entry'), decision('Conditional stop'), decision('Hypothetical exit')])
+      .toEqual(['Short', '1.08454', '1.08554', '1.08604']);
+    expect(region('Signal decisions').textContent).toContain('Sell accepted');
+    expect(region('Signal decisions').textContent).toContain('Buy rejected');
+    expect(fact('Position', 'State')).toBe('Closed');
+    expect([fact('Entry fill', 'Side'), fact('Exit fill', 'Side')])
+      .toEqual(['Sell to open · at bid', 'Buy to close · at ask']);
+    expect([fact('Costs and result', 'Realized gross loss'), fact('Costs and result', 'Realized costs')])
+      .toEqual(['$15.00', '$5.00']);
+    expect([account('Planned loss'), fact('Costs and result', 'Realized total loss'), fact('Costs and result', 'Loss beyond plan')])
+      .toEqual(['$15.00', '$20.00', '$5.00']);
+    expect([account('Equity'), account('Realized P&L')]).toEqual(['$49,980.00', '−$20.00']);
+    expect([fact('Daily loss', 'Headroom'), fact('Overall loss', 'Headroom')]).toEqual(['+$980.00', '+$1,980.00']);
+    expect(JSON.parse(download().body)).toMatchObject({ direction: 'short', account: { equityCents: 4_998_000 } });
+  });
+
+  it('values the open short at the ask without the later exit', () => {
+    choose('i');
+    latest();
+    click('Previous candle');
+    expect([account('Equity'), account('Floating P&L')]).toEqual(['$50,005.00', '+$10.00']);
+    expect([fact('Position', 'State'), fact('Valuation quote', 'Exit-side ask')]).toEqual(['Open short', '1.08354']);
+    expect(panel().textContent).not.toMatch(/1\.08604|49,980|replay-short-exit|Exit-side bid/);
+    click('Previous candle');
+    expect([decision('Direction'), decision('Hypothetical entry')]).toEqual(['Short', 'No fill']);
+    click('Previous candle');
+    expect(decision('Direction')).toBe('Unavailable');
+    expect(panel().textContent).not.toMatch(/1\.08554|accepted-sell|Sell accepted/);
   });
 
   it.each(['b', 'f', 'g', 'h'])('run %s shows no fill', key => {

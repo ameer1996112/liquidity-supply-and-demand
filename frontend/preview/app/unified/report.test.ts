@@ -18,7 +18,7 @@ describe('Run A, complete hypothetical trade', () => {
 
   it('identifies the run and the selected candle', () => {
     expect(closed).toMatchObject({
-      format: 'tradeops.synthetic-replay-report', formatVersion: 2, synthetic: true,
+      format: 'tradeops.synthetic-replay-report', formatVersion: 3, synthetic: true,
       run: { id: 'synthetic-eurusd-replay.v1.a', instrument: 'EUR/USD', timeframe: '5m' },
       selectedCandle: {
         number: 15, openedAt: '2025-01-15T09:10:00.000Z', closedAt: '2025-01-15T09:15:00.000Z',
@@ -82,6 +82,59 @@ describe('Run A, complete hypothetical trade', () => {
     });
     expect(closed.limitations.atSelectedCandle).toEqual([]);
     expect(closed.limitations.general).toContain('Fills are hypothetical and are not broker executions.');
+  });
+});
+
+describe('direction and quote evidence', () => {
+  const [decided, held, closed] = [13, 14, 15].map(candle => at(runs.i, candle));
+
+  it('reports the short decision, plan and no evidence before a fill', () => {
+    expect(decided).toMatchObject({
+      direction: 'short', position: 'none', hypotheticalFills: [], quoteEvidence: [], valuationQuote: null,
+      plannedTrade: { units: 10_000, entry: '1.08454', stop: '1.08554', costsCents: 500 },
+      loss: { planned: { grossCents: 1_000, totalCents: 1_500 } },
+    });
+    expect(at(runs.i, 12)).toMatchObject({ direction: null, plannedTrade: null });
+  });
+
+  it('values the short at the ask and carries both sides of its quote', () => {
+    expect(held.valuationQuote).toEqual({
+      markId: 'synthetic-replay-short-mark', fillId: 'synthetic-replay-short-entry',
+      at: '2025-01-15T09:10:00.000Z', ask: '1.08354',
+    });
+    expect(held.quoteEvidence[1]).toEqual({
+      role: 'mark', eventId: 'synthetic-replay-short-mark', quoteId: 'synthetic-replay-quote-short-mark',
+      at: '2025-01-15T09:10:00.000Z', bid: '1.08346', ask: '1.08354', pricedAt: 'ask',
+    });
+    expect(held.account).toEqual({
+      balanceCents: 4_999_750, equityCents: 5_000_500, floatingPnlCents: 1_000, realizedPnlCents: -250,
+    });
+    expect(text(runs.i, 14)).not.toMatch(/1\.08604|replay-short-exit/);
+  });
+
+  it('reports the closed short and states what the levels cannot see', () => {
+    expect(closed.hypotheticalFills.map(fill => [fill.role, fill.price])).toEqual([['entry', '1.08454'], ['exit', '1.08604']]);
+    expect(closed.loss).toEqual({
+      planned: { grossCents: 1_000, totalCents: 1_500 }, realized: { grossCents: 1_500, totalCents: 2_000 },
+      exitPastStopCents: 500, beyondPlanCents: 500,
+    });
+    expect([closed.headroom.daily.headroomCents, closed.headroom.overall.headroomCents]).toEqual([98_000, 198_000]);
+    expect(closed.limitations.atSelectedCandle).toEqual([expect.stringContaining('short exits at the ask')]);
+  });
+
+  it('keeps the long report on the bid, with its supporting quotes', () => {
+    const long = at(runs.a, 14);
+    expect(long.direction).toBe('long');
+    expect(long.valuationQuote).toEqual({
+      markId: 'synthetic-replay-mark', fillId: 'synthetic-replay-entry', at: '2025-01-15T09:10:00.000Z', bid: '1.08528',
+    });
+    expect(long.quoteEvidence.map(item => [item.role, item.pricedAt])).toEqual([['entry', 'ask'], ['mark', 'bid']]);
+  });
+
+  it.each(['b', 'f', 'g', 'h'] as const)('run %s has no direction or quote evidence', key => {
+    runs[key].candles.forEach((_, index) => {
+      expect(at(runs[key], index + 1)).toMatchObject({ direction: null, quoteEvidence: [] });
+    });
   });
 });
 

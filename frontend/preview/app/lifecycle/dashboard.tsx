@@ -13,9 +13,16 @@ export const eventNames: Record<LifecycleEvent['kind'], string> = {
   opening: 'Account opening', decision: 'Signal decision', entry: 'Entry fill', mark: 'Floating mark', exit: 'Exit fill',
 };
 
-function eventName({ event, refusal, quote: valuation }: Frame) {
+/** The quote side that values and closes the position, with its price. */
+function exitQuote({ direction, quote: valuation }: Frame) {
+  const side = direction === 'short' ? 'ask' : 'bid';
+  return { side, value: quote(valuation?.[side] ?? null) };
+}
+
+function eventName(frame: Frame) {
+  const { event, refusal, quote: valuation } = frame;
   if (refusal) return `${eventNames[event.kind]} refused`;
-  if (valuation) return `${eventNames.mark} · bid ${quote(valuation.bid)}`;
+  if (valuation) return `${eventNames.mark} · ${exitQuote(frame).side} ${exitQuote(frame).value}`;
   return event.kind === 'decision' ? `Signal ${event.outcome}` : eventNames[event.kind];
 }
 
@@ -101,7 +108,10 @@ function Facts({ rows }: { rows: [string, string][] }) {
 const absent = (title: string, text: string) => <Stage title={title}><p>{text}</p></Stage>;
 
 export function Evidence({ frame }: { frame: Frame }) {
-  const { decisions, plan, entry, exit, position, quote: valuation } = frame;
+  const { decisions, direction, plan, entry, exit, position, quote: valuation } = frame;
+  const short = direction === 'short';
+  // A long's fills read as before. A short's say which side of the quote each one took.
+  const sides = (text: string): [string, string][] => short ? [['Side', text]] : [];
   return (
     <div className='lifecycle-stages'>
       <Stage title='Signal decisions' note='EUR/USD'>
@@ -134,6 +144,7 @@ export function Evidence({ frame }: { frame: Frame }) {
           <Facts rows={[
             ['Fill ID', entry.id],
             ['Signal ID', entry.signalId],
+            ...sides('Sell to open · at bid'),
             ['Price', quote(entry.price)],
             ['Size', size(entry.units)],
             ['Commission', money(entry.commission)],
@@ -141,14 +152,16 @@ export function Evidence({ frame }: { frame: Frame }) {
         </Stage>
       ) : absent('Entry fill', 'No entry fill recorded.')}
       <Stage title='Position'>
-        <Facts rows={[['State', { none: 'No position', open: 'Open long', closed: 'Closed', unknown: 'Unavailable' }[position]]]} />
+        <Facts rows={[['State', {
+          none: 'No position', open: short ? 'Open short' : 'Open long', closed: 'Closed', unknown: 'Unavailable',
+        }[position]]]} />
       </Stage>
       {valuation ? (
         <Stage title='Valuation quote' note={`${clock(valuation.at)} UTC`}>
           <Facts rows={[
             ['Mark ID', valuation.markId],
             ['Values fill', valuation.entryId],
-            ['Exit-side bid', quote(valuation.bid)],
+            [`Exit-side ${exitQuote(frame).side}`, exitQuote(frame).value],
           ]} />
         </Stage>
       ) : absent('Valuation quote', 'No exit-side quote values this step.')}
@@ -157,6 +170,7 @@ export function Evidence({ frame }: { frame: Frame }) {
           <Facts rows={[
             ['Fill ID', exit.id],
             ['Closes fill', entry!.id],
+            ...sides('Buy to close · at ask'),
             ['Price', quote(exit.price)],
             ['Size', size(exit.units)],
             ['Commission', money(exit.commission)],

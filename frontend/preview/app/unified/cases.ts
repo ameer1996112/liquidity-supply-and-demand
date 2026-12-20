@@ -52,6 +52,39 @@ const entryQuote = { id: entry.quoteId, at: entry.at, bid: 108_570, ask: 108_578
 const markQuote = { id: mark.quoteId, at: mark.at, bid: 108_528, ask: 108_536 };
 const exitQuote = { id: exit.quoteId, at: exit.at, bid: 108_428, ask: 108_436 };
 
+// The short trade sells at the bid, and is valued and bought back at the ask.
+const earlyBuy = {
+  kind: 'decision', id: 'synthetic-replay-rejected-early-buy', at: at(8, 45), side: 'buy', outcome: 'rejected',
+  reason: 'No confirmed demand zone supports a buy.',
+} as const;
+const sell = {
+  kind: 'decision', id: 'synthetic-replay-accepted-sell', at: at(9, 5), side: 'sell', outcome: 'accepted',
+  reason: 'Accepted by the fixture after the V3 short observation. No strategy guard was evaluated.',
+  plan: { entry: 108_454, stop: 108_554, units: 10_000, costs: 500 },
+} as const;
+const shortEntry = {
+  kind: 'entry', id: 'synthetic-replay-short-entry', at: at(9, 5, 1), signalId: sell.id,
+  quoteId: 'synthetic-replay-quote-short-entry', price: 108_454, units: 10_000, commission: 250,
+} as const;
+const shortMark = {
+  kind: 'mark', id: 'synthetic-replay-short-mark', at: at(9, 10), entryId: shortEntry.id,
+  quoteId: 'synthetic-replay-quote-short-mark', ask: 108_354, exitCost: 250,
+} as const;
+const shortExit = {
+  kind: 'exit', id: 'synthetic-replay-short-exit', at: at(9, 12), entryId: shortEntry.id,
+  quoteId: 'synthetic-replay-quote-short-exit', price: 108_604, units: 10_000, commission: 250,
+} as const;
+const shortQuotes = [
+  { id: shortEntry.quoteId, at: shortEntry.at, bid: 108_454, ask: 108_462 },
+  { id: shortMark.quoteId, at: shortMark.at, bid: 108_346, ask: 108_354 },
+  { id: shortExit.quoteId, at: shortExit.at, bid: 108_596, ask: 108_604 },
+];
+// The V3 supply case through its observation candle, then a fall and a rally
+// through the conditional stop.
+const fallen = bar(108_454, 108_470, 108_340, 108_346);
+const rallied = bar(108_346, 108_610, 108_340, 108_590);
+const shortTrade = [...scenarios.supply.bars, fallen, rallied];
+
 // The V3 demand case through its observation candle, then two later candles.
 const demand = scenarios.demand.bars;
 const floating = bar(108_575, 108_586, 108_515, 108_528);
@@ -93,7 +126,7 @@ export const runs = {
   d: run('Run D', 'd', trade, quotes, [account, earlySell, buy, entry, mark, { ...exit, price: 108_478 }]),
   /** The exit fill has no commission. */
   e: run('Run E', 'e', trade, quotes, [account, earlySell, buy, entry, mark, { ...exit, commission: null }]),
-  /** A supply zone. The hypothetical ledger is long only. */
+  /** A supply zone whose short signal the fixture rejects. Its evidence predates short execution. */
   f: run('Run F', 'f', scenarios.supply.bars, [], [
     account,
     {
@@ -114,6 +147,8 @@ export const runs = {
       { ...buy, at: at(9), plan: { entry: 108_554, stop: 108_454, units: 10_000, costs: 500 } },
       { ...entry, at: at(9, 0, 1), price: 108_554 },
     ]),
+  /** Complete hypothetical short trade: a favorable move, then a stop passed on the way out. */
+  i: run('Run I', 'i', shortTrade, shortQuotes, [account, earlyBuy, sell, shortEntry, shortMark, shortExit]),
 } satisfies Record<string, Run>;
 
 export type RunKey = keyof typeof runs;

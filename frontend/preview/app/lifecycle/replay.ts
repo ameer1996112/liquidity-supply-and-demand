@@ -1,5 +1,7 @@
-// One hypothetical EUR/USD long trade. Money is in integer USD cents, size in
-// whole EUR, prices in integer 0.00001 USD per EUR. Frame k depends only on
+// One hypothetical EUR/USD trade, long or short. Money is in integer USD cents,
+// size in whole EUR, prices in integer 0.00001 USD per EUR. The accepted signal
+// sets the direction: a long is valued and closed at the bid, a short at the
+// ask, and the other side never stands in for it. Frame k depends only on
 // events 0..k of one run: nothing is sorted, looked up ahead or carried into the
 // past. A conflicting event leaves the ledger as confirmed and, with no way to
 // reconcile it, leaves headroom and breach history unknown from then on.
@@ -16,10 +18,11 @@ export type Plan = Readonly<{
 }>;
 
 type Stamp = Readonly<{ runId: string; id: string; at: number }>;
-export type Decision = Stamp & Readonly<{ kind: 'decision'; reason: string }> & (
-  | Readonly<{ side: 'buy'; outcome: 'accepted'; plan: Plan }>
-  | Readonly<{ side: 'buy' | 'sell'; outcome: 'rejected' }>
+export type Decision = Stamp & Readonly<{ kind: 'decision'; side: 'buy' | 'sell'; reason: string }> & (
+  | Readonly<{ outcome: 'accepted'; plan: Plan }>
+  | Readonly<{ outcome: 'rejected' }>
 );
+export type Direction = 'long' | 'short';
 type FillEvidence = Readonly<{ price: number | null; units: number | null; commission: number | null }>;
 export type Fill = Stamp & FillEvidence;
 
@@ -27,11 +30,13 @@ export type LifecycleEvent =
   | Decision
   | Stamp & Readonly<{ kind: 'opening'; balance: number | null; reset: boolean }>
   | Fill & Readonly<{ kind: 'entry'; signalId: string }>
-  | Stamp & Readonly<{ kind: 'mark'; entryId: string; bid: number | null; exitCost: number | null }>
+  /** A long is marked at its `bid` and a short at its `ask`. */
+  | Stamp & Readonly<{ kind: 'mark'; entryId: string; bid?: number | null; ask?: number | null; exitCost: number | null }>
   | Fill & Readonly<{ kind: 'exit'; entryId: string }>;
 
 export type Run = Readonly<{ id: string; events: readonly LifecycleEvent[] }>;
-export type Quote = Readonly<{ markId: string; entryId: string; at: number; bid: number | null }>;
+/** The exit-side quote of a valuation: `bid` for a long, `ask` for a short. */
+export type Quote = Readonly<{ markId: string; entryId: string; at: number; bid?: number | null; ask?: number | null }>;
 
 type Note = Readonly<{ at: number; reason: string }>;
 
@@ -62,6 +67,8 @@ export type Frame = Readonly<{
   firstGap: Note | null;
   firstRefusal: Note | null;
   decisions: readonly Decision[];
+  /** Set by the accepted signal behind the plan, so null until there is one. */
+  direction: Direction | null;
   plan: Plan | null;
   plannedGross: number | null;
   plannedCosts: number | null;
@@ -98,10 +105,22 @@ export const price = (value: number | null) => within(value, 10_000_000);
 // Micro lots keep every price difference × size in whole cents.
 export const size = (value: number | null) => value !== null && value % 1000 === 0 ? within(value, 100_000_000) : null;
 
-/** Signed cents for a long position moving from one price to another. */
-function move(from: number | null, to: number | null, units: number | null) {
-  return from === null || to === null || units === null ? null : (to - from) * units / 1000;
+/** Signed cents for a position moving from one price to another. */
+function move(from: number | null, to: number | null, units: number | null, direction: Direction) {
+  if (from === null || to === null || units === null) return null;
+  return (direction === 'short' ? from - to : to - from) * units / 1000;
 }
+
+const directionOf = (decision: Decision): Direction => decision.side === 'sell' ? 'short' : 'long';
+
+/** The direction of the recorded signal that a fill or position belongs to. */
+function signalled(state: State, signalId: string | undefined): Direction | null {
+  const signal = state.decisions.find(decision => decision.id === signalId);
+  return signal ? directionOf(signal) : null;
+}
+
+const exitSide = (mark: Extract<LifecycleEvent, { kind: 'mark' }>, direction: Direction) =>
+  price((direction === 'short' ? mark.ask : mark.bid) ?? null);
 
 function sum(...values: (number | null)[]) {
   return values.reduce<number | null>((total, value) => total === null || value === null ? null : total + value, 0);
@@ -178,28 +197,35 @@ function apply(state: State, event: LifecycleEvent): { next: State; issue: strin
       const exit = fill(event);
       // A missing size on either side cannot establish what was closed.
       const units = state.entry!.units === exit.units ? exit.units : null;
-      const pnl = move(state.entry!.price, exit.price, units);
+      const pnl = move(state.entry!.price, exit.price, units, signalled(state, state.entry!.signalId)!);
       const balance = sum(state.balance, pnl, exit.commission === null ? null : -exit.commission);
       return {
         next: { ...state, exit, balance, booked: sum(state.booked, exit.commission) },
         issue: complete(exit) ? null : 'Exit fill evidence incomplete',
       };
     }
-    case 'mark':
+    case 'mark': {
+      const direction = signalled(state, state.entry!.signalId)!;
+      const floating = move(state.entry!.price, exitSide(event, direction), state.entry!.units, direction);
       return {
         next: state,
         issue: state.balance === null ? 'Balance unavailable'
-          : move(state.entry!.price, price(event.bid), state.entry!.units) === null ? 'Floating P&L unavailable'
+          : floating === null ? 'Floating P&L unavailable'
           : cents(event.exitCost, true) === null ? 'Exit cost evidence incomplete' : null,
       };
+    }
   }
 }
 
-/** A further reason to refuse an event, from evidence the ledger cannot see. */
-export type Verify = (event: LifecycleEvent) => string | null;
+/**
+ * A further reason to refuse an event, from evidence the ledger cannot see.
+ * `direction` is that of the recorded trade the event belongs to, if any.
+ */
+export type Verify = (event: LifecycleEvent, direction: Direction | null) => string | null;
 
 function step(previous: State, event: LifecycleEvent, runId: string, verify?: Verify): { state: State; frame: Frame } {
-  const refusal = refuse(previous, event, runId) ?? verify?.(event) ?? null;
+  const signalId = event.kind === 'entry' ? event.signalId : previous.entry?.signalId;
+  const refusal = refuse(previous, event, runId) ?? verify?.(event, signalled(previous, signalId)) ?? null;
   let state = previous;
   let issue: string | null = null;
   if (!refusal) {
@@ -222,7 +248,8 @@ function step(previous: State, event: LifecycleEvent, runId: string, verify?: Ve
   // step: the previous valuation is never carried forward.
   const flat = state.opened && (position === 'none' || position === 'closed');
   const mark = !refusal && event.kind === 'mark' ? event : null;
-  const floating = flat ? 0 : mark && entry ? move(entry.price, price(mark.bid), entry.units) : null;
+  const held = entry ? signalled(state, entry.signalId) : null;
+  const floating = flat ? 0 : mark && entry && held ? move(entry.price, exitSide(mark, held), entry.units, held) : null;
   const unbooked = flat ? 0 : mark ? cents(mark.exitCost, true) : null;
   const equity = sum(state.balance, floating, unbooked === null ? null : -unbooked);
 
@@ -242,27 +269,32 @@ function step(previous: State, event: LifecycleEvent, runId: string, verify?: Ve
   const accepted = state.decisions.findLast(decision => entry
     ? decision.id === entry.signalId : decision.outcome === 'accepted');
   const plan = accepted?.outcome === 'accepted' ? accepted.plan : null;
+  const direction = accepted?.outcome === 'accepted' ? directionOf(accepted) : null;
   const planEntry = price(plan?.entry ?? null);
   const stop = price(plan?.stop ?? null);
-  const plannedGross = planEntry !== null && stop !== null && stop < planEntry
-    ? move(stop, planEntry, size(plan?.units ?? null)) : null;
+  // A stop must lie on the losing side of the entry: below a long, above a short.
+  const protective = direction !== null && planEntry !== null && stop !== null
+    && (direction === 'short' ? stop > planEntry : stop < planEntry);
+  const plannedGross = protective ? move(stop, planEntry, size(plan?.units ?? null), direction) : null;
   const plannedCosts = cents(plan?.costs ?? null, true);
   const plannedLoss = sum(plannedGross, plannedCosts);
 
   const realized = state.balance === null ? null : state.balance - opening;
   const closed = position === 'closed';
-  const pricePnl = closed ? move(entry!.price, exit!.price, exit!.units) : null;
-  const slip = closed ? move(exit!.price, stop, exit!.units) : null;
+  const pricePnl = closed ? move(entry!.price, exit!.price, exit!.units, held!) : null;
+  const slip = closed ? move(exit!.price, stop, exit!.units, held!) : null;
   const totalLoss = closed && realized !== null ? -realized : null;
   // The quote that values this step, never an earlier one.
-  const quote = mark && entry
-    ? { markId: mark.id, entryId: mark.entryId, at: mark.at, bid: price(mark.bid) } : null;
+  const quote = mark && entry && held ? {
+    markId: mark.id, entryId: mark.entryId, at: mark.at,
+    ...held === 'short' ? { ask: exitSide(mark, held) } : { bid: exitSide(mark, held) },
+  } : null;
 
   return {
     state,
     frame: {
       runId, event, refusal, issue, firstGap: state.firstGap, firstRefusal: state.firstRefusal,
-      decisions: state.decisions, plan, plannedGross, plannedCosts, plannedLoss, quote, entry, exit, position,
+      decisions: state.decisions, direction, plan, plannedGross, plannedCosts, plannedLoss, quote, entry, exit, position,
       balance: state.balance, equity, floating, booked: state.booked, unbooked, realized, pricePnl,
       grossLoss: pricePnl === null ? null : -pricePnl, totalLoss,
       pastStop: slip === null ? null : Math.max(0, slip),

@@ -61,6 +61,7 @@ function Decision({ snapshot: { observation, account } }: { snapshot: Snapshot }
         <dt>Level contact</dt><dd>{plan ? crossing : 'Unavailable'}</dd>
       </dl>
       <dl aria-label='Hypothetical trade at this step'>
+        <dt>Direction</dt><dd>{account.direction ? { long: 'Long', short: 'Short' }[account.direction] : 'Unavailable'}</dd>
         <dt>Hypothetical entry</dt><dd>{filled(entry)}</dd>
         <dt>Hypothetical exit</dt><dd>{filled(exit)}</dd>
         <dt>Floating P&amp;L</dt><dd>{money(account.floating, true)}</dd>
@@ -186,8 +187,10 @@ export function StrategyReplay() {
         <p>Synthetic candles are bid prices, authored for this page. Each step uses candles closed by the selected time and
           evidence dated no later than that close.</p>
         <p>V3 zone rules are the repository reconstruction used by the zone inspector. Decisions, quotes and fills are
-          separately authored. An acceptance must match a V3 long observation already on record, and a fill must match its
-          own quote and candle. A rejected signal cannot be filled.</p>
+          separately authored. An acceptance must match a V3 observation of the same direction already on record, and a fill
+          must match its own quote and candle. A rejected signal cannot be filled.</p>
+        <p>A long enters at the ask and is valued and closed at the bid. A short enters at the bid and is valued and closed
+          at the ask. Conditional levels are checked against bid candles only.</p>
         <p>Candles never fill or close a position. An open position is valued only by a quote at that close.
           Account arithmetic and limits are those of the trade lifecycle view. No Pine parity, profitability or
           live-readiness is claimed.</p>
