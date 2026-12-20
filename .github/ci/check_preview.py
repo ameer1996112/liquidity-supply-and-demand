@@ -39,11 +39,11 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
             assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
-            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 55
+            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 59
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
-            assert paths.count("preview/app/unified/join.test.ts") >= 48
-            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 23
-            assert paths.count("preview/app/unified/report.test.ts") >= 59
+            assert paths.count("preview/app/unified/join.test.ts") >= 81
+            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 26
+            assert paths.count("preview/app/unified/report.test.ts") >= 70
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -518,6 +518,7 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
         "f": ("$50,000.00", "+$1,000.00", "+$2,000.00", 13),
         "g": ("$50,000.00", missing, missing, 14),
         "h": ("$50,000.00", missing, missing, 13),
+        "i": ("$49,980.00", "+$980.00", "+$1,980.00", 15),
     }
     baseline = {}
     for run in range(2):
@@ -600,12 +601,91 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
     await press("Latest candle")
     await press("Inspect candle 13: Buy accepted")
     await expect(candles).to_have_count(13)
+    await check_short(page, output, device)
     await page.get_by_role("button", name="Signal examples").click()
     await expect(page.locator("[data-signal-id]")).to_have_count(2)
     print(
-        f"- {device} opened every replay run on its first candle and passed eight runs before and after reload, "
+        f"- {device} opened every replay run on its first candle and passed nine runs before and after reload, "
         "15 closed prefixes, rewind and chart selection."
     )
+
+
+async def check_short(page: Page, output: Path, device: str) -> None:
+    panel = page.get_by_role("region", name="Strategy replay")
+    candles = panel.locator("[data-candle]")
+
+    def fact(region: str, label: str) -> Locator:
+        return panel.get_by_label(region, exact=True).locator(f"dt:text-is('{label}') + dd")
+
+    async def press(name: str) -> None:
+        await panel.get_by_role("button", name=name, exact=True).click()
+
+    async def capture(name: str, target: Locator | None = None) -> None:
+        await page.evaluate("document.fonts.ready")
+        if target is not None:
+            await target.evaluate("el => el.scrollIntoView({block: 'start'})")
+        else:
+            await page.locator("main").evaluate("el => el.scrollTop = 0")
+        await page.screenshot(path=output / f"{device}-short-{name}.png", animations="disabled")
+
+    async def evidence() -> tuple[str, str]:
+        await page.mouse.move(0, 0)
+        return (await panel.inner_text(), await panel.locator(".v3-plot svg").evaluate("el => el.outerHTML"))
+
+    async def contained(where: str) -> None:
+        over = await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+            ...document.querySelectorAll('.unified, .v3-grid, .v3-replay, .v3-decision, .eval-limit, '
+                + '.eval-history, .lifecycle-stage')]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName)""")
+        assert not over, (device, where, over)
+
+    decision, account = "Decision at this step", "Account at this step"
+    await panel.get_by_role("combobox", name="Run").select_option("i")
+    await expect(candles).to_have_count(1)
+    prefixes = []
+    for count in range(1, 16):
+        if count > 1:
+            await press("Next candle")
+        await expect(candles).to_have_count(count)
+        prefixes.append(await evidence())
+        await contained(f"short candle {count}")
+        if count < 13:
+            await expect(fact(decision, "Direction")).to_have_text("Unavailable")
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08554|Sell accepted"))
+        if count < 14:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08354|50,005|short-entry"))
+        if count < 15:
+            await expect(panel).not_to_contain_text(re.compile(r"1\.08604|49,980|short-exit"))
+    for label, value in (
+        ("Direction", "Short"), ("Hypothetical entry", "1.08454"), ("Conditional stop", "1.08554"),
+        ("Conditional target", "1.08254"), ("Hypothetical exit", "1.08604"), ("Realized P&L", "−$20.00"),
+    ):
+        await expect(fact(decision, label)).to_have_text(value)
+    for region, label, value in (
+        (account, "Planned loss", "$15.00"), ("Costs and result", "Realized total loss", "$20.00"),
+        ("Costs and result", "Loss beyond plan", "$5.00"), ("Position", "State", "Closed"),
+        ("Entry fill", "Side", "Sell to open · at bid"), ("Exit fill", "Side", "Buy to close · at ask"),
+    ):
+        await expect(fact(region, label)).to_have_text(value)
+    await capture("closed")
+    await capture("account", panel.get_by_role("region", name=account))
+    await capture("evidence", panel.locator(".lifecycle-stages"))
+    await capture("journal", panel.get_by_role("region", name="Decision journal"))
+    await press("Previous candle")
+    for region, label, value in (
+        (account, "Equity", "$50,005.00"), (account, "Floating P&L", "+$10.00"),
+        ("Position", "State", "Open short"), ("Valuation quote", "Exit-side ask", "1.08354"),
+    ):
+        await expect(fact(region, label)).to_have_text(value)
+    await capture("open")
+    await capture("open-evidence", panel.locator(".lifecycle-stages"))
+    await press("First candle")
+    for count in range(2, 16):
+        await press("Next candle")
+    for count in range(14, 0, -1):
+        await press("Previous candle")
+        assert await evidence() == prefixes[count - 1], (device, count, "rewind changed short evidence")
+    print(f"- {device} replayed the short run through 15 closed prefixes and back, with no future evidence.")
 
 
 async def check_download(page: Page, output: Path, device: str) -> None:
@@ -658,9 +738,17 @@ async def check_download(page: Page, output: Path, device: str) -> None:
         assert e["hypotheticalFills"][1]["commissionCents"] is None and e["account"]["equityCents"] is None
         c = await fetch("c", 0, 14)
         assert c["strategy"]["levelContact"]["result"] == "ambiguous" and c["account"]["equityCents"] is None
+        i13, i14, i15 = [await fetch("i", back, 15 - back) for back in (2, 1, 0)]
+        assert a15["direction"] == "long" and h["direction"] is None and h["quoteEvidence"] == []
+        assert i13["direction"] == "short" and i13["hypotheticalFills"] == [] and i13["quoteEvidence"] == []
+        assert i13["plannedTrade"] == {"units": 10_000, "entry": "1.08454", "stop": "1.08554", "costsCents": 500}
+        assert i14["account"]["equityCents"] == 5_000_500 and i14["valuationQuote"]["ask"] == "1.08354"
+        assert "bid" not in i14["valuationQuote"]
+        assert i15["account"]["equityCents"] == 4_998_000 and i15["loss"]["realized"]["totalCents"] == 2000
+        assert [q["pricedAt"] for q in i15["quoteEvidence"]] == ["bid", "ask", "ask"]
     box = await link.bounding_box()
     assert box and box["height"] >= 44 and box["x"] + box["width"] <= page.viewport_size["width"], (device, box)
-    print(f"- {device} downloaded seven replay reports, byte-identical across reload and viewport.")
+    print(f"- {device} downloaded ten replay reports, byte-identical across reload and viewport.")
 
 
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
