@@ -17,8 +17,8 @@ Start the [local preview](../README.md#local-synthetic-dashboard-macos) and sele
 - V3 output is an observation. Decisions, quotes and fills are authored separately and labelled hypothetical. A candle or level contact never creates a fill or closes a position.
 - An acceptance must match a V3 observation of the same direction already on record: a buy needs a long observation and a sell needs a short one. The accepted signal sets the trade's direction.
 - A fill must be later than its signal, name a quote of the same run and time, and match it. A long enters at the ask and is marked and closed at the bid. A short enters at the bid and is marked and closed at the ask. One side never stands in for the other.
-- A stated quote bid must be a usable price: a whole number of 0.00001 above zero. `NaN`, a fraction or infinity refuses the record it supports. A `null` bid is missing evidence.
-- A short fill that states an unusable size, such as zero, a negative, a non-micro-lot or `NaN`, is refused. No commission is booked and no position opens or closes. A `null` size is missing evidence: the fill is recorded as incomplete.
+- A stated quote bid or ask must be a usable price: a whole number of 0.00001 above zero and at most 100. `NaN`, a fraction or infinity refuses the record it supports. A `null` quote side is missing evidence.
+- A fill that states an unusable size, such as zero, a negative, a non-micro-lot or `NaN`, is refused, long or short. So is an unusable ask stated as a price: a long's entry, or a short's mark or exit. No commission is booked and no position opens or closes. A `null` size or price is missing evidence: the record is kept as incomplete.
 - A quote cannot be crossed. Its bid must lie inside the covering candle, and equal its close when stamped at the close. A short's mark or exit also needs that bid, because nothing else ties its ask to a candle.
 - A refused event changes no ledger figure. Headroom is unavailable from then on.
 - An open position is valued at a candle close only by a quote at that time. Without one, equity and headroom are unavailable and breach history is incomplete.
@@ -80,8 +80,7 @@ Run F is a legacy fixture from before shorts were modelled, and its short signal
 - One direction per trade, one entry and one full exit. No hedging, partial fill or reversal.
 - V3 level contacts read bid candles. A short exits at the ask, so the ask can reach its stop before a contact shows. No fill or close is inferred from either.
 - Spreads are authored. No maximum spread is checked, and there is no financing or swap cost.
-- Only the bid is checked for validity, and an unusable ask is not refused. Where the ask prices a fill, such as `108604.5` on a short exit, the fill is recorded as incomplete: its commission is booked, the exit leaves the position closed with no price, and the balance is unavailable.
-- A long fill with an unusable size is still recorded as incomplete, with its commission, as before.
+- The ledger on its own, with no quote, still records an unusable bid-side price as unavailable and does not refuse it. Strategy replay refuses it through its quote.
 - The separate Trade lifecycle view and its cases remain long.
 - Quotes exist only where authored. Crossings between recorded valuations cannot be ruled out.
 - No Pine parity, profitability or live-readiness claim.
@@ -100,4 +99,4 @@ Expected values in [join.test.ts](../frontend/preview/app/unified/join.test.ts) 
 
 The isolated **Synthetic dashboard** job runs the checks and desktop and mobile Chrome in a loopback-only network namespace. Match the head and base in the downloaded artifact's `revision.txt` and run `shasum -a 256 -c SHA256SUMS.txt` after extraction. Independent QA and owner approval apply to that exact head.
 
-Reverting this change restores `0173ece50c4d1d4d1081da934c142859b293543f`.
+Reverting this change restores `68ab970b967eb484d001f6310e08c6c5d1d9ca6f`.

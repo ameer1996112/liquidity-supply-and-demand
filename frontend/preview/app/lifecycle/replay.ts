@@ -135,8 +135,10 @@ function fill(event: Fill): Fill {
 
 const complete = ({ price, units, commission }: Fill) => price !== null && units !== null && commission !== null;
 
-/** A size that is stated but cannot be one. An absent size is missing evidence instead. */
+// A stated value that cannot be one refuses the event. An absent value is
+// missing evidence instead.
 const invalidSize = (value: number | null) => value !== null && size(value) === null;
+const invalidPrice = (value: number | null) => value !== null && price(value) === null;
 
 /** Why an event cannot be applied to what is already known, if it cannot. */
 function refuse(state: State, event: LifecycleEvent, runId: string): string | null {
@@ -155,17 +157,23 @@ function refuse(state: State, event: LifecycleEvent, runId: string): string | nu
     if (!signal) return 'Fill has no earlier signal decision';
     if (signal.outcome !== 'accepted') return 'Fill claims a rejected signal';
     if (state.entry) return 'An entry fill is already recorded';
-    return directionOf(signal) === 'short' && invalidSize(event.units) ? 'Fill size is invalid' : null;
+    if (invalidSize(event.units)) return 'Fill size is invalid';
+    // A long buys to open, so its entry price is an ask.
+    return directionOf(signal) === 'long' && invalidPrice(event.price) ? 'Ask price is invalid' : null;
   }
   if (!state.entry || state.exit) {
     return event.kind === 'mark' ? 'No open position to value' : 'No open position to close';
   }
+  // A short is valued and bought back at the ask.
+  const short = signalled(state, state.entry.signalId) === 'short';
   if (event.kind === 'mark') {
-    return event.entryId === state.entry.id ? null : 'Mark does not match the open position';
+    if (event.entryId !== state.entry.id) return 'Mark does not match the open position';
+    return short && invalidPrice(event.ask ?? null) ? 'Ask price is invalid' : null;
   }
   if (event.kind === 'exit') {
     if (event.entryId !== state.entry.id) return 'Exit fill does not match the open position';
-    if (signalled(state, state.entry.signalId) === 'short' && invalidSize(event.units)) return 'Fill size is invalid';
+    if (invalidSize(event.units)) return 'Fill size is invalid';
+    if (short && invalidPrice(event.price)) return 'Ask price is invalid';
     const units = size(event.units);
     if (units !== null && state.entry.units !== null && units !== state.entry.units) {
       return 'Exit size does not match the open position';

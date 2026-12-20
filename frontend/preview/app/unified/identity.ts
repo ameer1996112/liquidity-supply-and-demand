@@ -7,8 +7,8 @@
 export const sources = {
   producer: {
     'frontend/preview/app/unified/report.ts': '371d0dc928f4d6c8c2aefa3a7ac3189c1cb5ab512f0cb4cf4ae6ebb3d274d1fe',
-    'frontend/preview/app/unified/join.ts': '05870c48f3d00b56a118bcacf9bc2b723a01a7364239a68050a90c04f7a0d552',
-    'frontend/preview/app/lifecycle/replay.ts': '8a4c18f19ba41de73d08daf6fca9e8ff9ae1e21de1f415f10f92b213ff9716af',
+    'frontend/preview/app/unified/join.ts': 'c711855de53264d5ba00099fbf30591d938ed654a4575c8301ad27b3fe9e402e',
+    'frontend/preview/app/lifecycle/replay.ts': '9628f93ef054d1146339962420ea3c4b3d8104d8437b0e5134899ecf0a179d34',
     'frontend/preview/app/evaluation/account.ts': '10ceb04df10c94324e5622a4f7279a2d1bc1042eceabc0cd904f3cdd84fb9d56',
     'frontend/preview/app/lifecycle/dashboard.tsx': '547a4e040a176c7575380f78bcb5002c6cca8a915a2ed2b826f0a3ea050a039f',
     'frontend/preview/app/v3/inspector.tsx': 'f395841eaab67b17ac089260cf0a9af1221be777b2ccad26869c4929afe390e5',
