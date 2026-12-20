@@ -46,6 +46,14 @@ The $20 realized loss is $15 gross plus $5 commissions, $5 beyond plan.
 | G | Zone invalidated, yet an acceptance and a fill are claimed | Both refused |
 | H | Sweep and touch share a candle (geometry exception), yet an acceptance and a fill are claimed | Diagnostic close only, both refused, no position |
 
+## Report (format version 2)
+
+**Download report (JSON)** records what the selected candle knows. The same source and candle give the same bytes.
+
+- `identity` lists the SHA-256 of the producer, V3 reconstruction and fixture files, and the Git blob of the Pine file. The owner source is unavailable, so it is `null`. After changing a named file, update [identity.ts](../frontend/preview/app/unified/identity.ts); the tests fail until it matches.
+- `plannedTrade` gives the accepted size, entry, stop and costs before any fill. It is `null` without an accepted decision, and a term the ledger cannot use is `null`.
+- No git revision is recorded and the report is not signed. Check a file with `shasum -a 256` against the digests it names.
+
 ## Limits
 
 - One authored session and one V3 zone per run, through its first decision. The reconstruction keeps that zone's status after the decision, even when a later candle crosses its far edge.

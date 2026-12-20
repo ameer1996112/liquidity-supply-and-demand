@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runs, type Run, type RunKey } from './cases';
+import { pineSource, sources } from './identity';
 import { replayRun } from './join';
 import { report, reportName, serialize } from './report';
 
@@ -13,7 +18,7 @@ describe('Run A, complete hypothetical trade', () => {
 
   it('identifies the run and the selected candle', () => {
     expect(closed).toMatchObject({
-      format: 'tradeops.synthetic-replay-report', formatVersion: 1, synthetic: true,
+      format: 'tradeops.synthetic-replay-report', formatVersion: 2, synthetic: true,
       run: { id: 'synthetic-eurusd-replay.v1.a', instrument: 'EUR/USD', timeframe: '5m' },
       selectedCandle: {
         number: 15, openedAt: '2025-01-15T09:10:00.000Z', closedAt: '2025-01-15T09:15:00.000Z',
@@ -173,5 +178,98 @@ describe('determinism', () => {
     const times = text(runs.a, 15).match(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g)!;
     expect(times.length).toBeGreaterThan(0);
     expect(times.every(time => time.startsWith('2025-01-15T'))).toBe(true);
+  });
+});
+
+describe('planned trade before any fill', () => {
+  const terms = { units: 10_000, entry: '1.08578', stop: '1.08478', costsCents: 500 };
+
+  it('gives size, entry, stop and costs at the decision candle, with no fill', () => {
+    expect(at(runs.a, 13).plannedTrade).toEqual(terms);
+    expect(at(runs.a, 13).hypotheticalFills).toEqual([]);
+    expect(at(runs.a, 15).plannedTrade).toEqual(terms);
+  });
+
+  it('gives nothing before the decision is on record', () => {
+    for (let candle = 1; candle <= 12; candle += 1) expect(at(runs.a, candle).plannedTrade).toBeNull();
+    expect(text(runs.a, 12)).not.toMatch(/1\.08578|1\.08478|"units": 10000/);
+  });
+
+  it.each(['b', 'f', 'g', 'h'] as const)('run %s has no planned trade without an accepted decision', key => {
+    runs[key].candles.forEach((_, index) => expect(at(runs[key], index + 1).plannedTrade).toBeNull());
+  });
+
+  /** Run A with the accepted decision's terms altered, read before any fill. */
+  const altered = (plan: object) => at({
+    ...runs.a,
+    events: runs.a.events.map(event => event.kind === 'decision' && event.outcome === 'accepted'
+      ? { ...event, plan: { ...event.plan, ...plan } } : event),
+  }, 13);
+
+  it.each([
+    ['missing size', { units: null }, { units: null }, null],
+    ['size the ledger cannot use', { units: 1_500 }, { units: null }, null],
+    ['missing entry', { entry: null }, { entry: null }, null],
+    ['missing stop', { stop: null }, { stop: null }, null],
+    ['missing costs', { costs: null }, { costsCents: null }, 1_000],
+    ['negative costs', { costs: -1 }, { costsCents: null }, 1_000],
+    ['stated zero costs', { costs: 0 }, { costsCents: 0 }, 1_000],
+  ])('%s', (_, plan, expected, gross) => {
+    const result = altered(plan);
+    expect(result.plannedTrade).toEqual({ ...terms, ...expected });
+    expect(result.loss.planned.grossCents).toBe(gross);
+    expect(result.hypotheticalFills).toEqual([]);
+  });
+});
+
+describe('source identity', () => {
+  const root = path.resolve(__dirname, '../../../..');
+  const pinned: Record<string, string> = { ...sources.producer, ...sources.reconstruction, ...sources.fixture };
+  /** Imported by the hashed files, but nothing in them reaches the report. */
+  const presentation = [
+    'frontend/preview/app/v3/chart.tsx',
+    'frontend/preview/app/evaluation/format.ts',
+    'frontend/preview/app/evaluation/summary.tsx',
+    'frontend/preview/app/lifecycle/cases.ts',
+  ];
+
+  it.each(Object.keys(pinned))('pins the current digest of %s', file => {
+    expect(createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex')).toBe(pinned[file]);
+  });
+
+  it('accounts for every local module the report code imports', () => {
+    const seen = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const code = readFileSync(path.join(root, file), 'utf8');
+      for (const [, target] of code.matchAll(/(?:from|import)\s*\(?\s*'(\.[^']+)'/g)) {
+        if (target.endsWith('.css')) continue;
+        const base = path.posix.join(path.posix.dirname(file), target);
+        const found = ['.ts', '.tsx'].map(extension => base + extension).find(name => existsSync(path.join(root, name)));
+        expect(found, `${file} imports ${target}`).toBeDefined();
+        visit(found!);
+      }
+    };
+    visit('frontend/preview/app/unified/report.ts');
+    seen.delete('frontend/preview/app/unified/identity.ts');
+    expect([...seen].sort()).toEqual([...Object.keys(pinned), ...presentation].sort());
+  });
+
+  it('pins the committed Pine blob and leaves the owner source unavailable', () => {
+    const blob = execFileSync('git', ['rev-parse', `HEAD:${pineSource.path}`], { cwd: root, encoding: 'utf8' });
+    expect(blob.trim()).toBe(pineSource.gitBlob);
+    expect(pineSource.ownerSource).toBeNull();
+  });
+
+  it.each(keys)('run %s names the same source at every candle', key => {
+    runs[key].candles.forEach((_, index) => {
+      expect(at(runs[key], index + 1).identity).toEqual({
+        producer: sources.producer,
+        reconstruction: sources.reconstruction,
+        pineSource,
+        fixture: { id: runs[key].id, files: sources.fixture },
+      });
+    });
   });
 });
