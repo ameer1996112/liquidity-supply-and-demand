@@ -85,6 +85,7 @@ P&L, costs and realized P&L to loss headroom. See the
 
 **Strategy replay** joins the two: one candle cursor drives the V3 zone
 chart, a decision journal, a hypothetical fill and the account limits.
+Run A is a long trade and Run I a short one, valued and closed at the ask.
 See the [replay rules, runs and limits](docs/synthetic-replay.md).
 
 Run the focused regression suite from `frontend/`.

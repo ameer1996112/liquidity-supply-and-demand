@@ -45,4 +45,5 @@ curl --silent --show-error --fail --retry-connrefused --retry 60 --retry-delay 2
 } | tee "$report/checks.txt"
 (cd "$report" && sha256sum revision.txt checks.txt *.xml *.png \
   report-a12.json report-a13.json report-a14.json report-a15.json \
-  report-c14.json report-e15.json report-h13.json > SHA256SUMS.txt)
+  report-c14.json report-e15.json report-h13.json \
+  report-i13.json report-i14.json report-i15.json > SHA256SUMS.txt)

@@ -20,7 +20,7 @@ const general = [
   'Fills are hypothetical and are not broker executions.',
   'Strategy observations come from a repository reconstruction. No Pine parity, profitability or live-readiness is claimed.',
   'Crossings between recorded valuations cannot be ruled out.',
-  'Long execution only, with one entry and one full exit.',
+  'One direction per trade, long or short, with one entry and one full exit.',
   'A null value is unavailable, never zero.',
   'Source digests are pinned values checked by the test suite. No git revision is recorded and the report is not signed.',
 ];
@@ -28,6 +28,10 @@ const general = [
 function atCandle({ observation, account }: Snapshot): string[] {
   const notes: string[] = [];
   const { firstRefusal, firstGap, position, equity } = account;
+  if (account.direction === 'short') {
+    notes.push('Conditional levels are checked against bid candles, while a short exits at the ask. '
+      + 'A crossing by the ask alone is not observed.');
+  }
   if (observation.exit?.kind === 'ambiguous') {
     notes.push('Exit order is unknown: one candle spans both conditional levels.');
   }
@@ -98,6 +102,19 @@ function fills({ entry, exit }: Account) {
   ];
 }
 
+/** The quote behind each accepted fill and mark. A price the ledger cannot use is null. */
+function quotes({ quoteEvidence }: Snapshot) {
+  return quoteEvidence.map(({ role, eventId, quote, pricedAt }) => ({
+    role,
+    eventId,
+    quoteId: quote.id,
+    at: iso(quote.at),
+    bid: quoted(ledgerPrice(quote.bid)),
+    ask: quoted(ledgerPrice(quote.ask)),
+    pricedAt,
+  }));
+}
+
 /** The accepted decision's terms under the ledger's own rules: unusable is null, never zero. */
 function plannedTrade({ plan }: Account) {
   return plan && {
@@ -128,7 +145,7 @@ export function report(snapshot: Snapshot) {
   const note = (item: Account['firstGap']) => item && { at: iso(item.at), reason: item.reason };
   return {
     format: 'tradeops.synthetic-replay-report',
-    formatVersion: 2,
+    formatVersion: 3,
     synthetic: true,
     identity: {
       producer: sources.producer,
@@ -155,17 +172,20 @@ export function report(snapshot: Snapshot) {
       outcome: decision.outcome,
       reason: decision.reason,
     })),
+    direction: account.direction,
     plannedTrade: plannedTrade(account),
     refusedEvidence: rows(journal, 'Refused evidence').map(({ step, at, title, detail }) => ({
       candle: step, at: iso(at), title, reason: detail,
     })),
     hypotheticalFills: fills(account),
+    quoteEvidence: quotes(snapshot),
     position: account.position,
     valuationQuote: account.quote && {
       markId: account.quote.markId,
       fillId: account.quote.entryId,
       at: iso(account.quote.at),
-      bid: quoted(account.quote.bid),
+      ...account.direction === 'short'
+        ? { ask: quoted(account.quote.ask ?? null) } : { bid: quoted(account.quote.bid ?? null) },
     },
     account: {
       balanceCents: account.balance,

@@ -29,7 +29,10 @@ jobs:
         github.event.pull_request.base.sha == 'd77407c57e585080ecfcd5bf5d331286e9782067') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S7-report-identity' &&
-        github.event.pull_request.base.sha == 'd628e78b3096eda67326431a83c3a81901bb647a'))
+        github.event.pull_request.base.sha == 'd628e78b3096eda67326431a83c3a81901bb647a') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S8-synthetic-short' &&
+        github.event.pull_request.base.sha == 'bf97f35f96cc995f5bec30d482ad373b6348bec4'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -97,5 +100,8 @@ jobs:
             ${{ runner.temp }}/dashboard/report-c14.json
             ${{ runner.temp }}/dashboard/report-e15.json
             ${{ runner.temp }}/dashboard/report-h13.json
+            ${{ runner.temp }}/dashboard/report-i13.json
+            ${{ runner.temp }}/dashboard/report-i14.json
+            ${{ runner.temp }}/dashboard/report-i15.json
           if-no-files-found: error
           retention-days: 7
