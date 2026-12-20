@@ -25,7 +25,8 @@ cd frontend
   preview/app/evaluation/account.test.ts preview/app/evaluation/cases.test.ts preview/app/evaluation/dashboard.test.tsx \
   preview/app/evaluation/comparison.test.ts \
   preview/app/lifecycle/replay.test.ts preview/app/lifecycle/dashboard.test.tsx \
-  preview/app/unified/join.test.ts preview/app/unified/dashboard.test.tsx
+  preview/app/unified/join.test.ts preview/app/unified/dashboard.test.tsx \
+  preview/app/unified/report.test.ts
 
 ./node_modules/.bin/tsc --noEmit --incremental false
 ./node_modules/.bin/tsc --project preview/tsconfig.json --noEmit --incremental false
@@ -42,4 +43,6 @@ curl --silent --show-error --fail --retry-connrefused --retry 60 --retry-delay 2
   echo '- TypeScript and production builds passed for the dashboard and isolated preview.'
   python ../.github/ci/check_preview.py "$report"
 } | tee "$report/checks.txt"
-(cd "$report" && sha256sum revision.txt checks.txt *.xml *.png > SHA256SUMS.txt)
+(cd "$report" && sha256sum revision.txt checks.txt *.xml *.png \
+  report-a12.json report-a13.json report-a14.json report-a15.json \
+  report-c14.json report-e15.json report-h13.json > SHA256SUMS.txt)

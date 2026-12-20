@@ -1,6 +1,8 @@
 """Exercise the built synthetic preview inside the CI network namespace."""
 
 import asyncio
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -40,7 +42,8 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/lifecycle/replay.test.ts") >= 55
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
             assert paths.count("preview/app/unified/join.test.ts") >= 48
-            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 21
+            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 23
+            assert paths.count("preview/app/unified/report.test.ts") >= 59
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -605,6 +608,61 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
     )
 
 
+async def check_download(page: Page, output: Path, device: str) -> None:
+    panel = page.get_by_role("region", name="Strategy replay")
+    link = panel.get_by_role("link", name="Download report (JSON)")
+    root = Path(__file__).resolve().parents[2]
+    pine = re.search(r"^V3 blob ([0-9a-f]{40})$", (output / "revision.txt").read_text(), re.M)
+    assert pine, "revision.txt records no V3 blob"
+
+    async def fetch(run: str, back: int, candle: int) -> dict:
+        await panel.get_by_role("combobox", name="Run").select_option(run)
+        await panel.get_by_role("button", name="Latest candle").click()
+        for _ in range(back):
+            await panel.get_by_role("button", name="Previous candle").click()
+        await expect(panel.locator("[data-candle]")).to_have_count(candle)
+        async with page.expect_download() as pending:
+            await link.click()
+        download = await pending.value
+        assert download.suggested_filename == f"synthetic-eurusd-replay.v1.{run}-candle-{candle}.json"
+        target = output / f"report-{run}{candle}.json"
+        body = (await download.path()).read_bytes()
+        # The second viewport and the second load must reproduce the first bytes.
+        if target.exists():
+            assert target.read_bytes() == body, (device, run, candle, "report changed")
+        target.write_bytes(body)
+        report = json.loads(body)
+        # The report must name the files and the Pine blob of the checked-out head.
+        identity = report["identity"]
+        assert identity["pineSource"]["gitBlob"] == pine[1] and identity["pineSource"]["ownerSource"] is None
+        files = {**identity["producer"], **identity["reconstruction"], **identity["fixture"]["files"]}
+        assert files and identity["fixture"]["id"] == report["run"]["id"]
+        for name, digest in files.items():
+            assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+        return report
+
+    terms = {"units": 10_000, "entry": "1.08578", "stop": "1.08478", "costsCents": 500}
+    for _ in range(2):
+        await page.reload()
+        await page.get_by_role("button", name="Strategy replay", exact=True).click()
+        a12, a13, a14, a15 = [await fetch("a", back, 15 - back) for back in (3, 2, 1, 0)]
+        assert a12["plannedTrade"] is None
+        assert a13["plannedTrade"] == terms and a13["hypotheticalFills"] == []
+        assert a14["account"]["equityCents"] == 4_999_000
+        assert a15["account"]["equityCents"] == 4_998_000 and a15["loss"]["realized"]["totalCents"] == 2000
+        assert a15["headroom"]["daily"]["headroomCents"] == 98_000
+        h = await fetch("h", 0, 13)
+        assert h["plannedTrade"] is None and h["hypotheticalFills"] == [] and h["position"] == "none"
+        assert "strict entry did not qualify" in h["refusedEvidence"][0]["reason"]
+        e = await fetch("e", 0, 15)
+        assert e["hypotheticalFills"][1]["commissionCents"] is None and e["account"]["equityCents"] is None
+        c = await fetch("c", 0, 14)
+        assert c["strategy"]["levelContact"]["result"] == "ambiguous" and c["account"]["equityCents"] is None
+    box = await link.bounding_box()
+    assert box and box["height"] >= 44 and box["x"] + box["width"] <= page.viewport_size["width"], (device, box)
+    print(f"- {device} downloaded seven replay reports, byte-identical across reload and viewport.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -638,6 +696,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     await check_evaluation(page, output, device)
     await check_lifecycle(page, output, device)
     await check_replay(page, output, device)
+    await check_download(page, output, device)
     assert not violations, violations
     await context.close()
     print(

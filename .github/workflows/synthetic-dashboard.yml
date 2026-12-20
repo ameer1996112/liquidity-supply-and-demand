@@ -26,7 +26,10 @@ jobs:
         github.event.pull_request.base.sha == '43adf160baef289c915d7baff39f1a3af2f9c0cd') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S6-unified-replay-dashboard' &&
-        github.event.pull_request.base.sha == 'd77407c57e585080ecfcd5bf5d331286e9782067'))
+        github.event.pull_request.base.sha == 'd77407c57e585080ecfcd5bf5d331286e9782067') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S7-report-identity' &&
+        github.event.pull_request.base.sha == 'd628e78b3096eda67326431a83c3a81901bb647a'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -87,5 +90,12 @@ jobs:
             ${{ runner.temp }}/dashboard/*.txt
             ${{ runner.temp }}/dashboard/*.xml
             ${{ runner.temp }}/dashboard/*.png
+            ${{ runner.temp }}/dashboard/report-a12.json
+            ${{ runner.temp }}/dashboard/report-a13.json
+            ${{ runner.temp }}/dashboard/report-a14.json
+            ${{ runner.temp }}/dashboard/report-a15.json
+            ${{ runner.temp }}/dashboard/report-c14.json
+            ${{ runner.temp }}/dashboard/report-e15.json
+            ${{ runner.temp }}/dashboard/report-h13.json
           if-no-files-found: error
           retention-days: 7

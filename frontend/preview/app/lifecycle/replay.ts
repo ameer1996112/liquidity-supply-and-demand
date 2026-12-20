@@ -94,9 +94,9 @@ const start: State = {
 const dayOf = (at: number) => Math.floor(at / 86_400_000);
 const within = (value: number | null, max: number) =>
   value !== null && Number.isSafeInteger(value) && value > 0 && value <= max ? value : null;
-const price = (value: number | null) => within(value, 10_000_000);
+export const price = (value: number | null) => within(value, 10_000_000);
 // Micro lots keep every price difference × size in whole cents.
-const size = (value: number | null) => value !== null && value % 1000 === 0 ? within(value, 100_000_000) : null;
+export const size = (value: number | null) => value !== null && value % 1000 === 0 ? within(value, 100_000_000) : null;
 
 /** Signed cents for a long position moving from one price to another. */
 function move(from: number | null, to: number | null, units: number | null) {

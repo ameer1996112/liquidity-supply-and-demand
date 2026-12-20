@@ -2,10 +2,12 @@
 // alone, which holds nothing later than its candle, and contains no clock time,
 // locale or environment detail, so a run and candle always give the same bytes.
 // Money is integer USD cents, prices are decimal strings, null is unavailable.
+import { cents } from '../evaluation/account';
 import { price } from '../v3/cases';
 import { explain } from '../v3/inspector';
-import type { Frame as Account } from '../lifecycle/replay';
+import { price as ledgerPrice, size as ledgerSize, type Frame as Account } from '../lifecycle/replay';
 import { interval } from './cases';
+import { pineSource, sources } from './identity';
 import { closeOf, type JournalRow, type Snapshot } from './join';
 
 const iso = (at: number) => new Date(at).toISOString();
@@ -20,7 +22,7 @@ const general = [
   'Crossings between recorded valuations cannot be ruled out.',
   'Long execution only, with one entry and one full exit.',
   'A null value is unavailable, never zero.',
-  'The application revision that produced this report is not recorded in it.',
+  'Source digests are pinned values checked by the test suite. No git revision is recorded and the report is not signed.',
 ];
 
 function atCandle({ observation, account }: Snapshot): string[] {
@@ -96,6 +98,16 @@ function fills({ entry, exit }: Account) {
   ];
 }
 
+/** The accepted decision's terms under the ledger's own rules: unusable is null, never zero. */
+function plannedTrade({ plan }: Account) {
+  return plan && {
+    units: ledgerSize(plan.units),
+    entry: quoted(ledgerPrice(plan.entry)),
+    stop: quoted(ledgerPrice(plan.stop)),
+    costsCents: cents(plan.costs, true),
+  };
+}
+
 function headroom({ base, limit, floor, consumed, headroom, state, firstBreach }: Account['daily']) {
   return {
     baselineCents: base,
@@ -116,8 +128,14 @@ export function report(snapshot: Snapshot) {
   const note = (item: Account['firstGap']) => item && { at: iso(item.at), reason: item.reason };
   return {
     format: 'tradeops.synthetic-replay-report',
-    formatVersion: 1,
+    formatVersion: 2,
     synthetic: true,
+    identity: {
+      producer: sources.producer,
+      reconstruction: sources.reconstruction,
+      pineSource,
+      fixture: { id: runId, files: sources.fixture },
+    },
     run: { id: runId, instrument: 'EUR/USD', timeframe: '5m' },
     selectedCandle: {
       number: candles.length,
@@ -137,6 +155,7 @@ export function report(snapshot: Snapshot) {
       outcome: decision.outcome,
       reason: decision.reason,
     })),
+    plannedTrade: plannedTrade(account),
     refusedEvidence: rows(journal, 'Refused evidence').map(({ step, at, title, detail }) => ({
       candle: step, at: iso(at), title, reason: detail,
     })),
