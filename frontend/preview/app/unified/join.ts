@@ -48,8 +48,13 @@ function evidenceIssue(
   if (event.kind === 'opening') return null;
   if (event.kind === 'decision') {
     if (event.outcome !== 'accepted') return null;
-    const seen = observations[candles.findLastIndex(candle => closeOf(candle) <= event.at)]?.plan;
-    if (!seen) return 'V3 had recorded no directional observation at this time';
+    const known = observations[candles.findLastIndex(candle => closeOf(candle) <= event.at)];
+    const seen = known?.plan;
+    if (!seen) {
+      return known?.observed != null
+        ? 'V3 recorded a diagnostic close only and strict entry did not qualify'
+        : 'V3 had recorded no directional observation at this time';
+    }
     if (seen.side !== 'long') return 'Only a long observation can be accepted';
     const { entry, stop } = event.plan;
     return (entry !== null && entry !== seen.price) || (stop !== null && stop !== seen.stop)

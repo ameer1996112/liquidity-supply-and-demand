@@ -28,15 +28,37 @@ describe('Strategy replay view', () => {
   const panel = () => region('Strategy replay');
   const candles = () => panel().querySelectorAll('[data-candle]').length;
   const levels = () => Array.from(panel().querySelectorAll('[data-level]'), item => item.getAttribute('data-level'));
+  const rows = () => region('Decision journal').querySelectorAll('tbody tr').length;
+  const latest = () => click('Latest candle');
+
+  /** One closed candle, with no later signal, fill or P&L anywhere in the view. */
+  const expectStart = () => {
+    expect(panel().querySelector('.eval-nav')?.textContent).toContain('08:05:00 UTCCandle 1');
+    expect(candles()).toBe(1);
+    expect(levels()).toEqual([]);
+    expect(panel().querySelector('[data-zone]')).toBeNull();
+    expect(rows()).toBe(1);
+    expect([decision('Hypothetical entry'), decision('Hypothetical exit')]).toEqual(['No fill', 'No fill']);
+    expect([account('Equity'), account('Floating P&L'), account('Realized P&L'), account('Planned loss')])
+      .toEqual(['$50,000.00', '$0.00', '$0.00', 'Unavailable']);
+    expect(panel().textContent).not.toMatch(
+      /Buy accepted|Sell rejected|fill refused|synthetic-replay-(?!opening)|Long observation|Short observation|Zone formation|49,9/,
+    );
+    expect([button('First candle').disabled, button('Previous candle').disabled, button('Next candle').disabled])
+      .toEqual([true, true, false]);
+  };
+  const mount = () => {
+    root = createRoot(view);
+    act(() => root.render(<SyntheticDashboard />));
+    click('Strategy replay');
+  };
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('fetch', fetch);
     view = document.createElement('div');
     document.body.append(view);
-    root = createRoot(view);
-    act(() => root.render(<SyntheticDashboard />));
-    click('Strategy replay');
+    mount();
   });
 
   afterEach(() => {
@@ -46,7 +68,32 @@ describe('Strategy replay view', () => {
     view.remove();
   });
 
+  it('opens on the first closed candle and again after a reload', () => {
+    expectStart();
+    latest();
+    act(() => root.unmount());
+    mount();
+    expectStart();
+  });
+
+  it('returns to the first candle after leaving the view', () => {
+    latest();
+    click('Signal examples');
+    click('Strategy replay');
+    expectStart();
+  });
+
+  it.each(['b', 'c', 'd', 'e', 'f', 'g', 'h'])('selecting run %s from a late candle starts at its first', key => {
+    latest();
+    choose(key);
+    expectStart();
+    latest();
+    choose('a');
+    expectStart();
+  });
+
   it('shows the acceptance result with its chart levels', () => {
+    latest();
     expect(panel().querySelector('.lifecycle-run')?.textContent).toBe('Run ID synthetic-eurusd-replay.v1.a');
     expect(candles()).toBe(15);
     expect(levels()).toEqual(['stop', 'target', 'entry', 'exit']);
@@ -57,6 +104,7 @@ describe('Strategy replay view', () => {
   });
 
   it('replays candle by candle without later prices', () => {
+    latest();
     click('Previous candle');
     expect([account('Equity'), account('Floating P&L')]).toEqual(['$49,990.00', '−$5.00']);
     expect(panel().textContent).not.toMatch(/1\.08428|49,980|replay-exit/);
@@ -85,19 +133,33 @@ describe('Strategy replay view', () => {
   });
 
   it('moves the replay from a journal row', () => {
+    latest();
     click('Inspect candle 13: Buy accepted');
     expect(candles()).toBe(13);
     expect(account('Equity')).toBe('$50,000.00');
   });
 
-  it.each(['b', 'f', 'g'])('run %s shows no fill', key => {
+  it.each(['b', 'f', 'g', 'h'])('run %s shows no fill', key => {
     choose(key);
+    latest();
     expect(decision('Hypothetical entry')).toBe('No fill');
     expect(region('Entry fill').textContent).toContain('No entry fill recorded.');
   });
 
+  it('keeps the geometry exception flat through the whole run', () => {
+    choose('h');
+    for (let count = 1; count <= 13; count++) {
+      if (count > 1) click('Next candle');
+      expect([decision('Hypothetical entry'), account('Balance'), levels().length]).toEqual(['No fill', '$50,000.00', 0]);
+      expect(fact('Position', 'State')).toBe('No position');
+    }
+    expect(panel().querySelector('h3[data-state="geometry"]')?.textContent).toBe('Geometry exception');
+    expect(region('Decision journal').textContent).toContain('strict entry did not qualify');
+  });
+
   it.each([['c', 'Unavailable'], ['d', 'Unavailable'], ['e', 'Unavailable']])('run %s withholds equity and room', (key, missing) => {
     choose(key);
+    latest();
     expect([account('Equity'), fact('Daily loss', 'Headroom'), fact('Overall loss', 'Headroom')]).toEqual([missing, missing, missing]);
   });
 });

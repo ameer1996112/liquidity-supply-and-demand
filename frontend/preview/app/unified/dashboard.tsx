@@ -109,7 +109,8 @@ function Journal({ rows, inspect }: { rows: readonly JournalRow[]; inspect: (ste
 
 export function StrategyReplay() {
   const [key, setKey] = useState<RunKey>('a');
-  const [count, setCount] = useState(runs.a.candles.length);
+  // Later evidence is reached only by advancing: every run opens on its first candle.
+  const [count, setCount] = useState(1);
   const snapshot = replayRun(runs[key], count);
   const { candles, observation, account, asOf, more } = snapshot;
   const step = candles.length;
@@ -117,7 +118,7 @@ export function StrategyReplay() {
 
   function choose(next: RunKey) {
     setKey(next);
-    setCount(runs[next].candles.length);
+    setCount(1);
   }
 
   return (

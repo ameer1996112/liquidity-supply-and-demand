@@ -130,7 +130,7 @@ describe('future information', () => {
 });
 
 describe('rejected signals', () => {
-  it.each(['b', 'f', 'g'] as const)('run %s never records a fill', key => {
+  it.each(['b', 'f', 'g', 'h'] as const)('run %s never records a fill', key => {
     for (const snapshot of steps(runs[key])) {
       expect(snapshot.account).toMatchObject({ entry: null, exit: null, position: 'none', balance: 5_000_000 });
     }
@@ -163,6 +163,42 @@ describe('rejected signals', () => {
       events: [runs.f.events[0], { ...runs.a.events.find(event => event.kind === 'decision' && event.outcome === 'accepted')!, runId: runs.f.id }],
     };
     expect(refusals(latest(forced))).toEqual(['Only a long observation can be accepted.']);
+  });
+});
+
+describe('same-bar geometry exception', () => {
+  // Candle 12 opens on the sweep level, then sweeps and touches the zone.
+  const end = latest(runs.h);
+
+  it('keeps the diagnostic close but fails the strict entry', () => {
+    expect(end.observation).toMatchObject({
+      state: 'geometry', observed: 11, plan: null, exit: null, zone: { tap: 11 }, liquidity: { swept: 11 },
+    });
+    expect(titles(end, 12)).toContain('Geometry exception');
+    expect(end.journal.map(row => row.title)).not.toContain('Directional close observed');
+  });
+
+  it('refuses the claimed acceptance and fill, leaving no fill or position', () => {
+    expect(refusals(end)).toEqual([
+      'V3 recorded a diagnostic close only and strict entry did not qualify.', 'Fill has no earlier signal decision.',
+    ]);
+    for (const snapshot of steps(runs.h)) {
+      expect(snapshot.account).toMatchObject({
+        entry: null, exit: null, position: 'none', balance: 5_000_000, booked: 0, decisions: [],
+      });
+    }
+  });
+
+  it('claims a fill that only the failed strict entry disqualifies', () => {
+    // The fill matches its quote, the quote sits inside the following candle,
+    // and both claims are dated after the diagnostic close.
+    const [, decision, fill] = runs.h.events;
+    expect(runs.h.quotes).toEqual([
+      { runId: runs.h.id, id: 'synthetic-replay-quote-entry', at: clockAt(9, 0, 1), bid: 108_546, ask: 108_554 },
+    ]);
+    expect(runs.h.candles[12]).toMatchObject({ openAt: clockAt(9), low: 108_530, high: 108_575 });
+    expect(decision).toMatchObject({ outcome: 'accepted', at: clockAt(9), plan: { entry: 108_554 } });
+    expect(fill).toMatchObject({ kind: 'entry', at: clockAt(9, 0, 1), price: 108_554 });
   });
 });
 

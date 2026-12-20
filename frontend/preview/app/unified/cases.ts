@@ -103,6 +103,17 @@ export const runs = {
   ]),
   /** The zone is invalidated, yet an acceptance and a fill are claimed. */
   g: run('Run G', 'g', [...scenarios.wick.bars, floating], [entryQuote], [account, earlySell, buy, entry]),
+  /**
+   * Sweep and touch share a candle. V3 keeps a diagnostic close but the strict
+   * entry fails, yet an acceptance and an otherwise valid fill are claimed.
+   */
+  h: run('Run H', 'h', [...scenarios.geometry.bars, bar(108_554, 108_575, 108_530, 108_560)],
+    [{ id: entry.quoteId, at: at(9, 0, 1), bid: 108_546, ask: 108_554 }],
+    [
+      account,
+      { ...buy, at: at(9), plan: { entry: 108_554, stop: 108_454, units: 10_000, costs: 500 } },
+      { ...entry, at: at(9, 0, 1), price: 108_554 },
+    ]),
 } satisfies Record<string, Run>;
 
 export type RunKey = keyof typeof runs;

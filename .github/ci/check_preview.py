@@ -39,8 +39,8 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
             assert paths.count("preview/app/lifecycle/replay.test.ts") >= 55
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
-            assert paths.count("preview/app/unified/join.test.ts") >= 43
-            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 10
+            assert paths.count("preview/app/unified/join.test.ts") >= 48
+            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 21
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -482,6 +482,28 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
         await page.mouse.move(0, 0)
         return (await panel.inner_text(), await panel.locator(".v3-plot svg").evaluate("el => el.outerHTML"))
 
+    async def at_start(where: str) -> None:
+        # One closed candle, with no later signal, fill or P&L anywhere in the view.
+        await expect(candles).to_have_count(1)
+        await expect(panel.locator(".eval-nav")).to_contain_text("08:05:00 UTC")
+        await expect(panel.locator("[data-level], [data-zone]")).to_have_count(0)
+        await expect(panel.get_by_role("region", name="Decision journal").locator("tbody tr")).to_have_count(1)
+        for label in ("Hypothetical entry", "Hypothetical exit"):
+            await expect(decision(label)).to_have_text("No fill")
+        for label, value in (
+            ("Equity", "$50,000.00"), ("Floating P&L", "$0.00"), ("Realized P&L", "$0.00"), ("Planned loss", "Unavailable"),
+        ):
+            await expect(account(label)).to_have_text(value)
+        await expect(panel).not_to_contain_text(re.compile(
+            r"Buy accepted|Sell rejected|fill refused|synthetic-replay-(?!opening)"
+            r"|Long observation|Short observation|Zone formation|49,9"
+        ))
+        for name, enabled in (
+            ("First candle", False), ("Previous candle", False), ("Next candle", True), ("Latest candle", True),
+        ):
+            await expect(panel.get_by_role("button", name=name, exact=True)).to_be_enabled(enabled=enabled)
+        await contained(where)
+
     # Independent expected equity, daily and overall room, and closed candles.
     missing = "Unavailable"
     cases = {
@@ -492,6 +514,7 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
         "e": (missing, missing, missing, 15),
         "f": ("$50,000.00", "+$1,000.00", "+$2,000.00", 13),
         "g": ("$50,000.00", missing, missing, 14),
+        "h": ("$50,000.00", missing, missing, 13),
     }
     baseline = {}
     for run in range(2):
@@ -501,16 +524,29 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
         await open_view.click()
         await expect(selector).to_have_value("a")
         await expect(selector.locator("option")).to_have_count(len(cases))
+        # Initial load, then reload from the late candle the first round ended on.
+        await at_start("reload" if run else "initial load")
+        if not run:
+            await capture("initial")
         for name, (equity, day, total, count) in cases.items():
-            await selector.select_option(name)
+            if name != "a":
+                # Selected from the previous run's latest candle.
+                await selector.select_option(name)
+                await at_start(f"selecting {name}")
             await expect(panel.locator(".lifecycle-run code")).to_have_text(f"synthetic-eurusd-replay.v1.{name}")
+            await press("Latest candle")
             await expect(candles).to_have_count(count)
             await expect(account("Equity")).to_have_text(equity)
             await expect(fact("Daily loss", "Headroom")).to_have_text(day)
             await expect(fact("Overall loss", "Headroom")).to_have_text(total)
-            if name in {"b", "f", "g"}:
+            if name in {"b", "f", "g", "h"}:
                 await expect(decision("Hypothetical entry")).to_have_text("No fill")
                 await expect(panel.get_by_role("region", name="Entry fill")).to_contain_text("No entry fill recorded.")
+                await expect(fact("Position", "State")).to_have_text("No position")
+            if name == "h":
+                await expect(panel.locator("h3[data-state]")).to_have_attribute("data-state", "geometry")
+                await expect(panel.locator("[data-level]")).to_have_count(0)
+                await expect(panel).to_contain_text("strict entry did not qualify")
             await contained(name)
             seen = await evidence()
             if run:
@@ -521,6 +557,8 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
                 await capture(f"run-{name}-journal", panel.get_by_role("region", name="Decision journal"))
 
     await selector.select_option("a")
+    await at_start("selecting a from a late candle")
+    await press("Latest candle")
     for label, value in (
         ("Hypothetical entry", "1.08578"), ("Conditional stop", "1.08478"), ("Conditional target", "1.08778"),
         ("Hypothetical exit", "1.08428"), ("Realized P&L", "−$20.00"),
@@ -561,7 +599,10 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
     await expect(candles).to_have_count(13)
     await page.get_by_role("button", name="Signal examples").click()
     await expect(page.locator("[data-signal-id]")).to_have_count(2)
-    print(f"- {device} passed seven replay runs before and after reload, 15 closed prefixes, rewind and chart selection.")
+    print(
+        f"- {device} opened every replay run on its first candle and passed eight runs before and after reload, "
+        "15 closed prefixes, rewind and chart selection."
+    )
 
 
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:

@@ -12,6 +12,7 @@ Start the [local preview](../README.md#local-synthetic-dashboard-macos) and sele
 | Cursor, evidence checks, journal | [join.ts](../frontend/preview/app/unified/join.ts) |
 
 - A step is a closed candle. Only candles up to it and events dated no later than its close are read.
+- The view opens on the first closed candle on load, reload and run selection. Later evidence appears only by advancing.
 - One versioned ID, such as `synthetic-eurusd-replay.v1.a`, is on every candle, quote and event of a run. Bump the version when authored evidence changes.
 - V3 output is an observation. Decisions, quotes and fills are authored separately and labelled hypothetical. A candle or level contact never creates a fill or closes a position.
 - An acceptance must match a V3 long observation already on record. A supply observation cannot be accepted because the ledger is long only.
@@ -43,6 +44,7 @@ The $20 realized loss is $15 gross plus $5 commissions, $5 beyond plan.
 | E | Exit commission missing | Balance, result and room unavailable |
 | F | Supply zone and short observation | Rejected, no fill |
 | G | Zone invalidated, yet an acceptance and a fill are claimed | Both refused |
+| H | Sweep and touch share a candle (geometry exception), yet an acceptance and a fill are claimed | Diagnostic close only, both refused, no position |
 
 ## Limits
 
