@@ -1,5 +1,5 @@
 import type { Frame } from './account';
-import { difference, stressMultiplier, type compareCosts } from './comparison';
+import { difference, outstandingCostStress, type compareCosts } from './comparison';
 import { money, stamp } from './format';
 
 function observed(at: number | null, gap: Frame['firstGap']) {
@@ -29,7 +29,7 @@ export function CostComparison({ comparison }: { comparison: ReturnType<typeof c
     <section className='glow-card eval-comparison' aria-labelledby='eval-comparison-title'>
       <div className='to-panel-header'>
         <h2 className='panel-label' id='eval-comparison-title'>Controlled cost comparison</h2>
-        <span>{stressMultiplier}× booked and unbooked costs · Same scenario and marks</span>
+        <span>{money(outstandingCostStress)} extra unbooked cost per valid nonopening mark</span>
       </div>
       <table>
         <thead><tr>
