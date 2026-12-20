@@ -22,7 +22,8 @@ cd frontend
   src/components/prop-firm/consistencyLimit.test.tsx \
   preview/app/dashboard.test.tsx preview/app/decisions.test.tsx \
   preview/app/v3/lifecycle.test.ts preview/app/v3/inspector.test.tsx \
-  preview/app/evaluation/account.test.ts preview/app/evaluation/cases.test.ts preview/app/evaluation/dashboard.test.tsx
+  preview/app/evaluation/account.test.ts preview/app/evaluation/cases.test.ts preview/app/evaluation/dashboard.test.tsx \
+  preview/app/evaluation/comparison.test.ts
 
 ./node_modules/.bin/tsc --noEmit --incremental false
 ./node_modules/.bin/tsc --project preview/tsconfig.json --noEmit --incremental false

@@ -61,7 +61,7 @@ describe('Evaluation & Risk view', () => {
     expect(fact('Equity')).toBe('$49,000.00');
     expect(fact('Headroom', daily())).toBe('$0.00');
     expect(status()).toContain('At limit');
-    expect(view.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(view.querySelectorAll('[aria-label="Account marks"] tbody tr')).toHaveLength(2);
     expect(view.textContent).not.toMatch(/15 Jan 12:00|16 Jan|47,999/);
     click('Next mark');
     expect(status()).toContain('Daily breach recorded');
