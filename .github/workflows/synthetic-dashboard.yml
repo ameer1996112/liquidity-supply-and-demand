@@ -90,6 +90,12 @@ jobs:
             ${{ runner.temp }}/dashboard/*.txt
             ${{ runner.temp }}/dashboard/*.xml
             ${{ runner.temp }}/dashboard/*.png
-            ${{ runner.temp }}/dashboard/*.json
+            ${{ runner.temp }}/dashboard/report-a12.json
+            ${{ runner.temp }}/dashboard/report-a13.json
+            ${{ runner.temp }}/dashboard/report-a14.json
+            ${{ runner.temp }}/dashboard/report-a15.json
+            ${{ runner.temp }}/dashboard/report-c14.json
+            ${{ runner.temp }}/dashboard/report-e15.json
+            ${{ runner.temp }}/dashboard/report-h13.json
           if-no-files-found: error
           retention-days: 7
