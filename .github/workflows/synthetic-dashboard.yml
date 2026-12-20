@@ -20,7 +20,10 @@ jobs:
         github.head_ref == 'feature/DEV-S3-evaluation-risk') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S4-controlled-risk-comparison' &&
-        github.event.pull_request.base.sha == 'da00a308294ae87486c48d9e527f750971aef556'))
+        github.event.pull_request.base.sha == 'da00a308294ae87486c48d9e527f750971aef556') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S5-synthetic-trade-lifecycle' &&
+        github.event.pull_request.base.sha == '43adf160baef289c915d7baff39f1a3af2f9c0cd'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

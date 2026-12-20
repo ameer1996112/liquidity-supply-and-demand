@@ -2,6 +2,8 @@
 export const opening = 5_000_000;
 export const firstSlot = Date.UTC(2025, 0, 15);
 export const interval = 6 * 60 * 60 * 1000;
+export const dailyLimit = 100_000;
+export const overallLimit = 200_000;
 
 export type Mark = Readonly<{
   at: number;
@@ -12,7 +14,7 @@ export type Mark = Readonly<{
   unbooked: number | null;
 }>;
 
-type Breach = Readonly<{ at: number; equity: number; headroom: number }>;
+export type Breach = Readonly<{ at: number; equity: number; headroom: number }>;
 type Gap = Readonly<{ at: number; reason: string }>;
 export type Loss = Readonly<{
   base: number | null;
@@ -35,7 +37,7 @@ export type Frame = Mark & Readonly<{
 }>;
 
 // Reserve enough integer range for two independently valued marks and a limit.
-function cents(value: number | null, cost = false): number | null {
+export function cents(value: number | null, cost = false): number | null {
   if (value === null || !Number.isSafeInteger(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER / 8) return null;
   return cost && value < 0 ? null : value;
 }
@@ -60,7 +62,7 @@ function valuation(mark: Mark | null, at: number) {
   return { ...values, equity: balance + floating - unbooked, issue: null };
 }
 
-function loss(base: number | null, limit: number, equity: number | null, at: number, first: Breach | null): Loss {
+export function loss(base: number | null, limit: number, equity: number | null, at: number, first: Breach | null): Loss {
   const floor = base === null ? null : base - limit;
   const consumed = base === null || equity === null ? null : Math.max(0, base - equity);
   const headroom = floor === null || equity === null ? null : equity - floor;
@@ -87,8 +89,8 @@ export function evaluate(marks: readonly (Mark | null)[]): Frame[] {
       : !midnight && mark?.reset ? 'Unexpected reset outside midnight UTC' : null);
     if (issue && !firstGap) firstGap = { at, reason: issue };
 
-    const daily = loss(dayBase, 100_000, value.equity, at, dayBreach);
-    const overall = loss(opening, 200_000, value.equity, at, overallBreach);
+    const daily = loss(dayBase, dailyLimit, value.equity, at, dayBreach);
+    const overall = loss(opening, overallLimit, value.equity, at, overallBreach);
     dayBreach = daily.firstBreach;
     overallBreach = overall.firstBreach;
     const status = dayBreach || overallBreach ? 'breach'
