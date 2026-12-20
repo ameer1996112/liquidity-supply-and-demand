@@ -1,0 +1,18 @@
+/* Additions to the shared evaluation and inspector styles. */
+.unified-levels { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.625rem 1rem 0.875rem; font: 500 0.6875rem var(--font-mono); }
+
+.unified-journal td:last-child { width: 40%; }
+.unified-journal td:last-child span { display: block; font-size: 0.6875rem; text-transform: uppercase; }
+.unified-journal td:last-child strong { font-weight: 600; margin-right: 0.25rem; }
+.unified-journal tr[data-kind='Refused evidence'] strong { color: var(--to-warning); }
+
+@container (width < 38rem) {
+  .unified-journal tbody tr > td:last-child { grid-area: 3 / 1 / 4 / 4; width: auto; margin: 0; text-align: left; }
+}
+
+/* Four candle buttons and a timestamp do not share one narrow row. */
+@container (width < 38rem) {
+  .unified .eval-nav { flex-wrap: wrap; }
+  .unified .eval-nav time { order: -1; width: 100%; margin: 0; text-align: center; }
+  .unified .eval-nav button { width: 2.75rem; }
+}

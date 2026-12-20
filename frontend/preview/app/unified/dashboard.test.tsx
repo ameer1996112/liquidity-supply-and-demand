@@ -1,0 +1,103 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SyntheticDashboard } from '../dashboard';
+
+describe('Strategy replay view', () => {
+  let view: HTMLDivElement;
+  let root: Root;
+  const fetch = vi.fn().mockRejectedValue(new Error('Unexpected network request'));
+
+  const button = (name: string) => {
+    const found = Array.from(view.querySelectorAll('button'))
+      .find(item => item.getAttribute('aria-label') === name || item.textContent === name);
+    if (!found) throw new Error(`Missing button: ${name}`);
+    return found;
+  };
+  const click = (name: string) => act(() => button(name).click());
+  const choose = (value: string) => act(() => {
+    const select = view.querySelector('select')!;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const region = (name: string) => view.querySelector(`[aria-label="${name}"]`)!;
+  const fact = (scope: string, label: string) => Array.from(region(scope).querySelectorAll('dt'))
+    .find(item => item.textContent === label)?.nextElementSibling?.textContent;
+  const decision = (label: string) => fact('Decision at this step', label);
+  const account = (label: string) => fact('Account at this step', label);
+  const panel = () => region('Strategy replay');
+  const candles = () => panel().querySelectorAll('[data-candle]').length;
+  const levels = () => Array.from(panel().querySelectorAll('[data-level]'), item => item.getAttribute('data-level'));
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('fetch', fetch);
+    view = document.createElement('div');
+    document.body.append(view);
+    root = createRoot(view);
+    act(() => root.render(<SyntheticDashboard />));
+    click('Strategy replay');
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    view.remove();
+  });
+
+  it('shows the acceptance result with its chart levels', () => {
+    expect(panel().querySelector('.lifecycle-run')?.textContent).toBe('Run ID synthetic-eurusd-replay.v1.a');
+    expect(candles()).toBe(15);
+    expect(levels()).toEqual(['stop', 'target', 'entry', 'exit']);
+    expect([decision('Hypothetical entry'), decision('Conditional stop'), decision('Hypothetical exit')])
+      .toEqual(['1.08578', '1.08478', '1.08428']);
+    expect([account('Equity'), account('Realized P&L'), account('Planned loss')]).toEqual(['$49,980.00', '−$20.00', '$15.00']);
+    expect([fact('Daily loss', 'Headroom'), fact('Overall loss', 'Headroom')]).toEqual(['+$980.00', '+$1,980.00']);
+  });
+
+  it('replays candle by candle without later prices', () => {
+    click('Previous candle');
+    expect([account('Equity'), account('Floating P&L')]).toEqual(['$49,990.00', '−$5.00']);
+    expect(panel().textContent).not.toMatch(/1\.08428|49,980|replay-exit/);
+    click('Previous candle');
+    expect(decision('Hypothetical entry')).toBe('No fill');
+    expect(levels()).toEqual(['stop', 'target']);
+    expect(panel().textContent).not.toMatch(/1\.08528|49,990|replay-entry/);
+    click('Previous candle');
+    expect(levels()).toEqual([]);
+    expect(panel().textContent).not.toMatch(/1\.08478|accepted-buy|Buy accepted/);
+    click('First candle');
+    expect(candles()).toBe(1);
+    expect(panel().querySelector('[data-zone]')).toBeNull();
+    expect(button('Previous candle').disabled).toBe(true);
+  });
+
+  it('rewinds to exactly what was shown before', () => {
+    click('First candle');
+    for (let count = 1; count < 9; count++) click('Next candle');
+    const first = panel().innerHTML;
+    click('Latest candle');
+    act(() => (panel().querySelector('[data-select="9"]') as SVGElement)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(candles()).toBe(9);
+    expect(panel().innerHTML).toBe(first);
+  });
+
+  it('moves the replay from a journal row', () => {
+    click('Inspect candle 13: Buy accepted');
+    expect(candles()).toBe(13);
+    expect(account('Equity')).toBe('$50,000.00');
+  });
+
+  it.each(['b', 'f', 'g'])('run %s shows no fill', key => {
+    choose(key);
+    expect(decision('Hypothetical entry')).toBe('No fill');
+    expect(region('Entry fill').textContent).toContain('No entry fill recorded.');
+  });
+
+  it.each([['c', 'Unavailable'], ['d', 'Unavailable'], ['e', 'Unavailable']])('run %s withholds equity and room', (key, missing) => {
+    choose(key);
+    expect([account('Equity'), fact('Daily loss', 'Headroom'), fact('Overall loss', 'Headroom')]).toEqual([missing, missing, missing]);
+  });
+});

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { clock, price, type Candle } from './cases';
 import type { Frame } from './lifecycle';
 
@@ -14,14 +15,25 @@ function milestones({ zone, liquidity }: Frame) {
 
 // Coordinates and axis ticks are derived solely from the selected prefix.
 // Percentages let the plot resize without distorting text or marker circles.
-export function ZoneChart({ bars, frame }: { bars: readonly Candle[]; frame: Frame }) {
+/** A horizontal price level, drawn from the candle at which it became known. */
+export type Level = Readonly<{ id: string; tag: string; value: number; from: number; color: string }>;
+
+export function ZoneChart({ bars, frame, levels = [], onSelect }: {
+  bars: readonly Candle[];
+  frame: Frame;
+  levels?: readonly Level[];
+  /** Makes candles inspectable by pointer: hover shows prices, click selects. */
+  onSelect?: (index: number) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
   const { zone, liquidity } = frame;
   const events = milestones(frame);
   const last = bars.length - 1;
   const candle = bars[last];
+  const shown = hover !== null && hover <= last ? hover : last;
   const slots = Math.max(6, bars.length);
-  const low = Math.min(...bars.map(b => b.low));
-  const high = Math.max(...bars.map(b => b.high));
+  const low = Math.min(...bars.map(b => b.low), ...levels.map(level => level.value));
+  const high = Math.max(...bars.map(b => b.high), ...levels.map(level => level.value));
   const range = Math.max(1, high - low);
   const step = [10, 20, 25, 50, 100, 200].find(s => range <= 6 * s) ?? 500;
   const ticks = [];
@@ -35,9 +47,9 @@ export function ZoneChart({ bars, frame }: { bars: readonly Candle[]; frame: Fra
   return (
     <>
       <div className='v3-quotes'>
-        <span>{clock(last)}–{clock(last + 1)} UTC</span>
+        <span>{clock(shown)}–{clock(shown + 1)} UTC</span>
         {(['open', 'high', 'low', 'close'] as const).map(field =>
-          <span key={field}><abbr title={field}>{field[0].toUpperCase()}</abbr> {price(candle[field])}</span>
+          <span key={field}><abbr title={field}>{field[0].toUpperCase()}</abbr> {price(bars[shown][field])}</span>
         )}
       </div>
       <div className='v3-plot'>
@@ -86,6 +98,12 @@ export function ZoneChart({ bars, frame }: { bars: readonly Candle[]; frame: Fra
             <rect x='100%' y={y(candle.close)} transform='translate(0,-10)' width='62' height='20' rx='3' />
             <text x='100%' dx='8' y={y(candle.close)}>{price(candle.close)}</text>
           </g>
+          {levels.map(level => (
+            <g key={level.id} data-level={level.id} stroke={level.color}>
+              <line x1={x(level.from)} x2='100%' y1={y(level.value)} y2={y(level.value)} strokeDasharray='8 3' />
+              <text x={x(level.from)} dx='-4' y={y(level.value)} textAnchor='end' stroke='none' fill={level.color}>{level.tag}</text>
+            </g>
+          ))}
           {events.map(({ label, index }, i) => {
             if (index == null) return null;
             const below = demand === (i !== 1 && i !== 3);
@@ -98,6 +116,11 @@ export function ZoneChart({ bars, frame }: { bars: readonly Candle[]; frame: Fra
               </g>
             );
           })}
+          {onSelect && bars.map((_, i) => (
+            <rect key={i} data-select={i + 1} x={x(i - 0.5)} width={`${100 / slots}%`} height='100%' fill='transparent'
+              style={{ cursor: 'pointer' }} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}
+              onClick={() => { setHover(null); onSelect(i); }} />
+          ))}
         </svg>
       </div>
       <div className='v3-key'>
