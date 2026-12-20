@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download } from 'lucide-react';
 import { money, stamp } from '../evaluation/format';
 import { LossCard } from '../evaluation/summary';
 import { clock, Completeness, Evidence, quote, Summary } from '../lifecycle/dashboard';
@@ -8,6 +8,7 @@ import { ZoneChart, type Level } from '../v3/chart';
 import { explain } from '../v3/inspector';
 import { runs, type RunKey } from './cases';
 import { replayRun, type JournalRow, type Snapshot } from './join';
+import { reportName, serialize } from './report';
 
 /** Levels known at this step, each drawn from the candle that made it known. */
 function levelsOf({ observation: { plan }, account: { entry, exit }, journal }: Snapshot): Level[] {
@@ -140,7 +141,14 @@ export function StrategyReplay() {
           <button type='button' disabled={!more} aria-label='Latest candle' onClick={() => setCount(runs[key].candles.length)}><ChevronsRight /></button>
         </div>
       </div>
-      <p className='lifecycle-run'>Run ID <code>{snapshot.runId}</code></p>
+      <div className='unified-identity'>
+        <p className='lifecycle-run'>Run ID <code>{snapshot.runId}</code></p>
+        {/* A data link downloads locally. Nothing is sent anywhere. */}
+        <a className='unified-download' download={reportName(snapshot)}
+          href={`data:application/json;charset=utf-8,${encodeURIComponent(serialize(snapshot))}`}>
+          <Download size={15} aria-hidden='true' />Download report (JSON)
+        </a>
+      </div>
       {snapshot.blocked && <p className='glow-card lifecycle-stage' role='alert'>Candle evidence refused: {snapshot.blocked}.</p>}
 
       <div className='v3-inspector'>

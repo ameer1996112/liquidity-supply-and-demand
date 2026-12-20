@@ -68,6 +68,37 @@ describe('Strategy replay view', () => {
     view.remove();
   });
 
+  const download = () => {
+    const link = panel().querySelector<HTMLAnchorElement>('a[download]')!;
+    const href = link.getAttribute('href')!;
+    expect(href.startsWith('data:application/json;charset=utf-8,')).toBe(true);
+    return { name: link.download, body: decodeURIComponent(href.slice(href.indexOf(',') + 1)) };
+  };
+
+  it('offers the report of the selected candle only', () => {
+    const first = download();
+    expect(first.name).toBe('synthetic-eurusd-replay.v1.a-candle-1.json');
+    expect(JSON.parse(first.body)).toMatchObject({ selectedCandle: { number: 1 }, decisions: [], hypotheticalFills: [] });
+    latest();
+    const last = download();
+    expect(last.name).toBe('synthetic-eurusd-replay.v1.a-candle-15.json');
+    expect(JSON.parse(last.body).account.equityCents).toBe(4_998_000);
+    click('Previous candle');
+    expect(JSON.parse(download().body).account.equityCents).toBe(4_999_000);
+    expect(download().body).not.toMatch(/1\.08428|replay-exit/);
+    click('First candle');
+    expect(download()).toEqual(first);
+    latest();
+    expect(download()).toEqual(last);
+  });
+
+  it('names and fills the report for the selected run', () => {
+    choose('h');
+    latest();
+    expect(download().name).toBe('synthetic-eurusd-replay.v1.h-candle-13.json');
+    expect(JSON.parse(download().body)).toMatchObject({ position: 'none', hypotheticalFills: [] });
+  });
+
   it('opens on the first closed candle and again after a reload', () => {
     expectStart();
     latest();
