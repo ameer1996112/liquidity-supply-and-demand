@@ -280,7 +280,8 @@ describe('missing costs', () => {
 
 it('uses one versioned run ID across candles, quotes and events', () => {
   for (const [key, run] of Object.entries(runs)) {
-    expect(run.id).toBe(`synthetic-eurusd-replay.v1.${key}`);
+    // Run F's authored reason changed, so only it has a new version.
+    expect(run.id).toBe(`synthetic-eurusd-replay.v${key === 'f' ? 2 : 1}.${key}`);
     for (const item of [...run.candles, ...run.quotes, ...run.events]) expect(item.runId).toBe(run.id);
   }
 });

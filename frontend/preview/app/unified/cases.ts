@@ -95,9 +95,9 @@ const complete = [account, earlySell, buy, entry, mark, exit];
 
 function run(
   name: string, key: string, bars: readonly Candle[],
-  quoted: readonly Omit<Quote, 'runId'>[], events: readonly Unrun<Evidence>[],
+  quoted: readonly Omit<Quote, 'runId'>[], events: readonly Unrun<Evidence>[], version = 1,
 ): Run {
-  const id = `synthetic-eurusd-replay.v1.${key}`;
+  const id = `synthetic-eurusd-replay.v${version}.${key}`;
   return {
     id, name,
     candles: bars.map((candle, index) => ({ ...candle, runId: id, openAt: sessionStart + index * interval })),
@@ -131,9 +131,9 @@ export const runs = {
     account,
     {
       kind: 'decision', id: 'synthetic-replay-rejected-short', at: at(9, 5), side: 'sell', outcome: 'rejected',
-      reason: 'Short execution is not modelled by this hypothetical account.',
+      reason: 'Rejected as authored by this legacy fixture, which predates short execution. Run I shows a complete short trade.',
     },
-  ]),
+  ], 2),
   /** The zone is invalidated, yet an acceptance and a fill are claimed. */
   g: run('Run G', 'g', [...scenarios.wick.bars, floating], [entryQuote], [account, earlySell, buy, entry]),
   /**
