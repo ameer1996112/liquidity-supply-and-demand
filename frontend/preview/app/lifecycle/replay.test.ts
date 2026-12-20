@@ -80,6 +80,44 @@ describe('short direction', () => {
   });
 });
 
+describe('explicitly invalid values never reach the ledger', () => {
+  const sell = { ...accepted, side: 'sell', plan: { ...accepted.plan, stop: 108_720 } } as const;
+  const valued = { kind: 'mark', runId: RUN, id: mark.id, at: mark.at, entryId: entry.id, ask: 108_620, exitCost: 250 } as const;
+  const long = [open, rejected, accepted, entry, mark, exit] as const;
+  const short = [open, rejected, sell, entry, valued, { ...exit, price: 108_770 }] as const;
+
+  /** The event at `index` is refused and the ledger stays as the step before left it. */
+  const refused = (events: readonly LifecycleEvent[], index: number, change: object, reason: string) => {
+    const frames = play(events.slice(0, index + 1).map((event, i) =>
+      i === index ? { ...event, ...change } as LifecycleEvent : event));
+    expect(frames[index].refusal).toBe(reason);
+    expect(ledger(frames[index])).toEqual(ledger(frames[index - 1]));
+    expect([frames[index].daily.headroom, frames[index].overall.headroom]).toEqual([null, null]);
+  };
+
+  it.each([0, -10_000, 1_500, 10_000.5, Number.NaN, Infinity, 100_001_000])('refuses a long fill of %s units', units => {
+    refused(long, 3, { units }, 'Fill size is invalid');
+    refused(long, 5, { units }, 'Fill size is invalid');
+  });
+
+  it.each([0, -1, 108_520.5, Number.NaN, Infinity, -Infinity, 10_000_001])('refuses %s as an ask price', ask => {
+    refused(long, 3, { price: ask }, 'Ask price is invalid');
+    refused(short, 4, { ask }, 'Ask price is invalid');
+    refused(short, 5, { price: ask }, 'Ask price is invalid');
+  });
+
+  it.each([
+    ['long entry', long, 3, { price: null }],
+    ['short mark', short, 4, { ask: null }],
+    ['short exit', short, 5, { price: null }],
+  ] as const)('keeps an absent ask on the %s as missing evidence', (_, events, index, change) => {
+    const frame = play(events.slice(0, index + 1).map((event, i) =>
+      i === index ? { ...event, ...change } as LifecycleEvent : event))[index];
+    expect(frame).toMatchObject({ refusal: null, equity: null });
+    expect(frame.issue).not.toBeNull();
+  });
+});
+
 describe('complete synthetic lifecycle', () => {
   const frames = play(trade);
 

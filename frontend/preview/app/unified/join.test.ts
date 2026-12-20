@@ -545,3 +545,78 @@ describe('legacy Run F', () => {
     expect(runs.f.id).toBe('synthetic-eurusd-replay.v2.f');
   });
 });
+
+const unusableAsks = unusableBids;
+
+/** Every quote-backed record: whether its own price is the ask, and the valid ask behind it. */
+const asked = [
+  ['long entry, priced at the ask', runs.a, 'entry', 'entry', 14, 108_578, true],
+  ['long mark, priced at the bid', runs.a, 'mark', 'mark', 14, 108_536, false],
+  ['long exit, priced at the bid', runs.a, 'exit', 'exit', 15, 108_436, false],
+  ['short entry, priced at the bid', runs.i, 'short-entry', 'entry', 14, 108_462, false],
+  ['short mark, priced at the ask', runs.i, 'short-mark', 'mark', 14, 108_354, true],
+  ['short exit, priced at the ask', runs.i, 'short-exit', 'exit', 15, 108_604, true],
+] as const;
+
+describe.each(asked)('unusable ask, %s', (_, run, quote, kind, count, valid, priced) => {
+  it.each(unusableAsks(valid))('refuses an ask that is %s before the ledger changes', (_, ask) => {
+    const bad = requote(run, quote, { ask });
+    // A record priced at the ask states the same unusable value as its own price.
+    const stated = priced ? edit(bad, kind, { [kind === 'mark' ? 'ask' : 'price']: ask }) : bad;
+    const end = replayRun(stated, count);
+    expect(refusals(end)[0]).toBe(priced ? 'Ask price is invalid.' : 'Quote ask is not a valid price.');
+    expect(end.quoteEvidence.map(item => item.role)).not.toContain(kind);
+    const before = replayRun(run, count).account;
+    if (kind === 'entry') {
+      expect(end.account).toMatchObject({ entry: null, position: 'none', balance: 5_000_000, booked: 0 });
+    } else {
+      expect(end.account).toMatchObject({ entry: before.entry, exit: null, position: 'open', balance: 4_999_750, booked: 250 });
+      expect(end.account.equity).toBeNull();
+    }
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+  });
+});
+
+describe.each(asked.filter(record => !record[6]))('absent ask, %s', (_, run, quote, _kind, count) => {
+  it('is still accepted where nothing is priced from it', () => {
+    const end = replayRun(requote(run, quote, { ask: null }), count);
+    expect(refusals(end)).toEqual([]);
+    expect(end.account).toEqual(replayRun(run, count).account);
+  });
+});
+
+describe.each(unusableSizes)('long fill size that is %s', (_, units) => {
+  it('refuses the entry, booking no commission and opening no position', () => {
+    const bad = edit(runs.a, 'entry', { units });
+    expect(refusals(latest(bad))[0]).toBe('Fill size is invalid.');
+    for (const snapshot of steps(bad)) {
+      expect(snapshot.account).toMatchObject({ entry: null, exit: null, position: 'none', balance: 5_000_000, booked: 0 });
+      expect(snapshot.quoteEvidence).toEqual([]);
+    }
+  });
+
+  it('refuses the exit, keeping the confirmed long and balance', () => {
+    const end = latest(edit(runs.a, 'exit', { units }));
+    expect(refusals(end)).toEqual(['Fill size is invalid.']);
+    expect(end.account).toMatchObject({
+      entry: { units: 10_000 }, exit: null, position: 'open', balance: 4_999_750, booked: 250, equity: null,
+    });
+    expect([end.account.daily.headroom, end.account.overall.headroom]).toEqual([null, null]);
+    expect(end.quoteEvidence.map(item => item.role)).toEqual(['entry', 'mark']);
+  });
+});
+
+describe('missing long fill size stays missing evidence', () => {
+  it('records the entry and its commission without a size', () => {
+    const end = replayRun(edit(runs.a, 'entry', { units: null }), 14);
+    expect(refusals(end)).toEqual([]);
+    expect(end.account).toMatchObject({ entry: { units: null }, position: 'open', balance: 4_999_750, booked: 250 });
+    expect(end.account.firstGap?.reason).toBe('Entry fill evidence incomplete');
+  });
+
+  it('records the exit and leaves the position and result unresolved', () => {
+    const end = latest(edit(runs.a, 'exit', { units: null }));
+    expect(refusals(end)).toEqual([]);
+    expect(end.account).toMatchObject({ exit: { units: null }, position: 'unknown', balance: null, booked: 500 });
+  });
+});
