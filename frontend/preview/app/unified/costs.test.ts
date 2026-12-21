@@ -176,7 +176,8 @@ describe('commissions at the edge of the ledger range', () => {
   it.each(fills)('keeps both sides complete when the raised %s commission just fits', (kind, index) => {
     const report = last(stated(kind, largest - 250));
     expect(report.fills[index].commissionCents).toEqual({ baseline: largest - 250, adverse: largest });
-    expect(report.adverse.commissionsCents).toBe(largest + 250);
+    // The stated fill at the limit plus the other fill's raised $5.00.
+    expect([report.baseline.commissionsCents, report.adverse.commissionsCents]).toEqual([largest, largest + 500]);
     expect(report.completeness).toEqual({ baseline: complete, adverse: complete });
   });
 

@@ -25,7 +25,7 @@ export const sources = {
 
 /** The producer files of the cost comparison. It shares the reconstruction and fixture above. */
 export const comparisonSources = {
-  'frontend/preview/app/unified/costs.ts': 'a92145e67c6004beca2ddef93031797be51db6e633ec101be4a9b6348b22bc41',
+  'frontend/preview/app/unified/costs.ts': 'b4a26c1a2ff92d979048f3d6844a9fb4bdff1a321f2db40da5a2f6f111d57d71',
   'frontend/preview/app/unified/join.ts': 'c711855de53264d5ba00099fbf30591d938ed654a4575c8301ad27b3fe9e402e',
   'frontend/preview/app/lifecycle/replay.ts': '9628f93ef054d1146339962420ea3c4b3d8104d8437b0e5134899ecf0a179d34',
   'frontend/preview/app/evaluation/account.ts': '10ceb04df10c94324e5622a4f7279a2d1bc1042eceabc0cd904f3cdd84fb9d56',

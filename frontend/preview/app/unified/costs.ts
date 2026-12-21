@@ -95,10 +95,20 @@ function fills({ baseline, adverse }: Comparison) {
   });
 }
 
+// A raised commission can leave the ledger's range while the authored one does
+// not, so either side can have a gap the other lacks.
+function completeness({ account: { firstGap, firstRefusal } }: Snapshot) {
+  const note = (item: typeof firstGap) => item && { at: new Date(item.at).toISOString(), reason: item.reason };
+  return {
+    breachHistory: firstGap ? 'unknown' : 'no gap recorded',
+    firstGap: note(firstGap),
+    firstRefusal: note(firstRefusal),
+  };
+}
+
 /** A JSON record of the comparison at one candle. No clock, locale or environment is read. */
 export function comparisonReport(comparison: Comparison) {
   const { baseline: { runId, candles, asOf, account } } = comparison;
-  const note = (item: typeof account.firstGap) => item && { at: new Date(item.at).toISOString(), reason: item.reason };
   return {
     format: 'tradeops.synthetic-cost-comparison',
     formatVersion: 1,
@@ -120,7 +130,7 @@ export function comparisonReport(comparison: Comparison) {
     position: account.position,
     fills: fills(comparison),
     ...comparison.figures,
-    completeness: { firstGap: note(account.firstGap), firstRefusal: note(account.firstRefusal) },
+    completeness: { baseline: completeness(comparison.baseline), adverse: completeness(comparison.adverse) },
     limitations: [
       'Synthetic authored evidence. No market data, broker or strategy guard is involved.',
       'The additional commission is a hypothetical assumption, not a broker rate.',

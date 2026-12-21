@@ -81,6 +81,7 @@ The **Controlled cost comparison** panel sets the authored run (baseline) beside
 - While a position is open, the adverse side also adds $2.50 to the exit commission still due. The exit fill replaces that estimate, so it is charged once.
 - Only an accepted fill is charged. A rejected signal or refused fill costs nothing on either side.
 - A missing or unusable commission is not raised, so it stays unavailable. A difference is unavailable if either side is.
+- The ledger takes whole cents up to `Number.MAX_SAFE_INTEGER / 8`. A commission within $2.50 of that limit is usable as authored and unavailable once raised, so only the adverse side is incomplete.
 - Planned loss keeps the accepted decision's costs. Realized loss appears only once the position is closed.
 
 Runs A and I at candle 15, and at candle 14 where the sides of the two runs differ:
@@ -96,7 +97,7 @@ Runs A and I at candle 15, and at candle 14 where the sides of the two runs diff
 
 Starting balance is $50,000, planned loss $15 and gross loss $15 on both sides at candle 15.
 
-**Download comparison (JSON)** records both sides, their difference and the accepted fills. It is a separate document (`tradeops.synthetic-cost-comparison`, format version 1) with its own source digests in `comparisonSources` in [identity.ts](../frontend/preview/app/unified/identity.ts). The replay report above is unchanged. Code is in [costs.ts](../frontend/preview/app/unified/costs.ts).
+**Download comparison (JSON)** records both sides, their difference, the accepted fills and, separately for each side, whether breach history is complete, with its first gap and first refusal. It is a separate document (`tradeops.synthetic-cost-comparison`, format version 1) with its own source digests in `comparisonSources` in [identity.ts](../frontend/preview/app/unified/identity.ts). The replay report above is unchanged. Code is in [costs.ts](../frontend/preview/app/unified/costs.ts).
 
 Only commission is varied. Spread, slippage, financing and swap are not.
 
