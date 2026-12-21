@@ -6,6 +6,7 @@
   color: var(--to-text-primary); font-weight: 500;
 }
 .unified-download:hover { color: var(--to-warning); }
+.unified-comparison-download { padding: 0 1rem 0.875rem; }
 .unified-levels { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.625rem 1rem 0.875rem; font: 500 0.6875rem var(--font-mono); }
 
 .unified-journal td:last-child { width: 40%; }

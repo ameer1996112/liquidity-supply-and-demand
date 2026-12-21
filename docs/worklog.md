@@ -1,5 +1,9 @@
 # Worklog
 
+## 2026-12-21 — DEV-S9 controlled cost comparison
+
+Strategy Replay now shows the selected candle beside the same run with $2.50 more commission per entry and exit fill, and downloads that comparison as a separate JSON document. The ledger, join, report, fixtures and V3 rules are unchanged. Rules and limits are in `docs/synthetic-replay.md`. Dependencies, integrations and execution paths are unchanged.
+
 ## 2026-12-20 — DEV-S8 unusable asks and long fill sizes
 
 Synthetic Strategy Replay now refuses an explicitly unusable ask price, and an unusable fill size in either direction, before the ledger changes. Missing values remain missing evidence. Every candle of Runs A–I reports the same results as before apart from the producer source digests. Rules and limits are in `docs/synthetic-replay.md`. Pine, dependencies, integrations and execution paths are unchanged.

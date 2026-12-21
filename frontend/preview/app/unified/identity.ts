@@ -23,6 +23,17 @@ export const sources = {
   },
 } as const;
 
+/** The producer files of the cost comparison. It shares the reconstruction and fixture above. */
+export const comparisonSources = {
+  'frontend/preview/app/unified/costs.ts': 'a92145e67c6004beca2ddef93031797be51db6e633ec101be4a9b6348b22bc41',
+  'frontend/preview/app/unified/join.ts': 'c711855de53264d5ba00099fbf30591d938ed654a4575c8301ad27b3fe9e402e',
+  'frontend/preview/app/lifecycle/replay.ts': '9628f93ef054d1146339962420ea3c4b3d8104d8437b0e5134899ecf0a179d34',
+  'frontend/preview/app/evaluation/account.ts': '10ceb04df10c94324e5622a4f7279a2d1bc1042eceabc0cd904f3cdd84fb9d56',
+  'frontend/preview/app/evaluation/comparison.ts': '766d4b4fa744c61191347ee8e24392f2dc1a1b07c0d81222c87f68cd0bc4e572',
+  'frontend/preview/app/lifecycle/dashboard.tsx': '547a4e040a176c7575380f78bcb5002c6cca8a915a2ed2b826f0a3ea050a039f',
+  'frontend/preview/app/v3/inspector.tsx': 'f395841eaab67b17ac089260cf0a9af1221be777b2ccad26869c4929afe390e5',
+} as const;
+
 /** The Pine file the reconstruction was read from. Parity with it is not claimed. */
 export const pineSource = {
   path: 'scripts/pinescript/SND_RD_5M_V3_RELEASE.pine',

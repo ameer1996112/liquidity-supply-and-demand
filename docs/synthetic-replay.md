@@ -74,6 +74,32 @@ Run F is a legacy fixture from before shorts were modelled, and its short signal
 - `plannedTrade` gives the accepted size, entry, stop and costs before any fill. It is `null` without an accepted decision, and a term the ledger cannot use is `null`.
 - No git revision is recorded and the report is not signed. Check a file with `shasum -a 256` against the digests it names.
 
+## Controlled cost comparison
+
+The **Controlled cost comparison** panel sets the authored run (baseline) beside the same run with an extra hypothetical commission of $2.50 on each entry fill and each exit fill (adverse), at the selected candle. Both sides pass through the same join and ledger. Only commission fields differ, so V3 evidence, decisions, quotes, fills, size and planned loss are shared. The rest of the page stays the baseline.
+
+- While a position is open, the adverse side also adds $2.50 to the exit commission still due. The exit fill replaces that estimate, so it is charged once.
+- Only an accepted fill is charged. A rejected signal or refused fill costs nothing on either side.
+- A missing or unusable commission is not raised, so it stays unavailable. A difference is unavailable if either side is.
+- Planned loss keeps the accepted decision's costs. Realized loss appears only once the position is closed.
+
+Runs A and I at candle 15, and at candle 14 where the sides of the two runs differ:
+
+| Run, candle | Side | Commissions | Exit still due | Realized loss | Equity | Daily room | Overall room |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, 14 | Baseline | $2.50 | $2.50 | Unavailable | $49,990 | $990 | $1,990 |
+| A, 14 | Adverse | $5 | $5 | Unavailable | $49,985 | $985 | $1,985 |
+| I, 14 | Baseline | $2.50 | $2.50 | Unavailable | $50,005 | $1,005 | $2,005 |
+| I, 14 | Adverse | $5 | $5 | Unavailable | $50,000 | $1,000 | $2,000 |
+| A and I, 15 | Baseline | $5 | $0 | $20 | $49,980 | $980 | $1,980 |
+| A and I, 15 | Adverse | $10 | $0 | $25 | $49,975 | $975 | $1,975 |
+
+Starting balance is $50,000, planned loss $15 and gross loss $15 on both sides at candle 15.
+
+**Download comparison (JSON)** records both sides, their difference and the accepted fills. It is a separate document (`tradeops.synthetic-cost-comparison`, format version 1) with its own source digests in `comparisonSources` in [identity.ts](../frontend/preview/app/unified/identity.ts). The replay report above is unchanged. Code is in [costs.ts](../frontend/preview/app/unified/costs.ts).
+
+Only commission is varied. Spread, slippage, financing and swap are not.
+
 ## Limits
 
 - One authored session and one V3 zone per run, through its first decision. The reconstruction keeps that zone's status after the decision, even when a later candle crosses its far edge.
@@ -95,8 +121,8 @@ From `frontend/`:
 sh preview/run.sh
 ```
 
-Expected values in [join.test.ts](../frontend/preview/app/unified/join.test.ts) are written by hand.
+Expected values in [join.test.ts](../frontend/preview/app/unified/join.test.ts) and [costs.test.ts](../frontend/preview/app/unified/costs.test.ts) are written by hand.
 
 The isolated **Synthetic dashboard** job runs the checks and desktop and mobile Chrome in a loopback-only network namespace. Match the head and base in the downloaded artifact's `revision.txt` and run `shasum -a 256 -c SHA256SUMS.txt` after extraction. Independent QA and owner approval apply to that exact head.
 
-Reverting this change restores `68ab970b967eb484d001f6310e08c6c5d1d9ca6f`.
+Reverting the cost comparison restores `0205e20bc96a051e9110a03e4c85efba9f537040`.
