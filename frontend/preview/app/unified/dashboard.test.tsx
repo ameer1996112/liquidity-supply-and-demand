@@ -228,4 +228,65 @@ describe('Strategy replay view', () => {
     latest();
     expect([account('Equity'), fact('Daily loss', 'Headroom'), fact('Overall loss', 'Headroom')]).toEqual([missing, missing, missing]);
   });
+
+  // Each row reads baseline, adverse and adverse minus baseline.
+  const compared = (label: string) => {
+    const row = Array.from(region('Controlled cost comparison').querySelectorAll('tbody tr'))
+      .find(item => item.querySelector('th')?.textContent === label);
+    return Array.from(row?.querySelectorAll('td') ?? [], cell => cell.textContent);
+  };
+  const comparisonText = () => region('Controlled cost comparison').textContent;
+  const comparison = () => {
+    const link = Array.from(panel().querySelectorAll<HTMLAnchorElement>('a[download]'))
+      .find(item => item.textContent === 'Download comparison (JSON)')!;
+    const href = link.getAttribute('href')!;
+    expect(href.startsWith('data:application/json;charset=utf-8,')).toBe(true);
+    return { name: link.download, body: decodeURIComponent(href.slice(href.indexOf(',') + 1)) };
+  };
+
+  it.each(['a', 'i'])('compares the closed run %s with adverse commissions', key => {
+    choose(key);
+    latest();
+    expect(compared('Starting balance')).toEqual(['$50,000.00', '$50,000.00', '$0.00']);
+    expect(compared('Planned loss')).toEqual(['$15.00', '$15.00', '$0.00']);
+    expect(compared('Gross loss')).toEqual(['$15.00', '$15.00', '$0.00']);
+    expect(compared('Total commissions')).toEqual(['$5.00', '$10.00', '+$5.00']);
+    expect(compared('Realized loss')).toEqual(['$20.00', '$25.00', '+$5.00']);
+    expect(compared('Loss beyond plan')).toEqual(['$5.00', '$10.00', '+$5.00']);
+    expect(compared('Floating P&L')).toEqual(['$0.00', '$0.00', '$0.00']);
+    expect(compared('Equity')).toEqual(['$49,980.00', '$49,975.00', '−$5.00']);
+    expect(compared('Daily headroom')).toEqual(['+$980.00', '+$975.00', '−$5.00']);
+    expect(compared('Overall headroom')).toEqual(['+$1,980.00', '+$1,975.00', '−$5.00']);
+    // The page's own figures stay the baseline.
+    expect(account('Equity')).toBe('$49,980.00');
+    const file = comparison();
+    expect(file.name).toBe(`synthetic-eurusd-replay.v1.${key}-candle-15-cost-comparison.json`);
+    expect(JSON.parse(file.body)).toMatchObject({
+      baseline: { equityCents: 4_998_000 }, adverse: { equityCents: 4_997_500 },
+    });
+  });
+
+  it('keeps missing evidence unavailable in the comparison', () => {
+    choose('e');
+    latest();
+    for (const label of ['Equity', 'Total commissions', 'Realized loss', 'Daily headroom', 'Overall headroom']) {
+      expect(compared(label)).toEqual(['Unavailable', 'Unavailable', 'Unavailable']);
+    }
+  });
+
+  it('rewinds the comparison to exactly what was shown before', () => {
+    const seen = [[comparisonText(), comparison().body]];
+    for (let step = 2; step <= 15; step += 1) {
+      click('Next candle');
+      seen.push([comparisonText(), comparison().body]);
+      if (step < 15) expect(comparisonText()).not.toMatch(/49,975|\$25\.00/);
+    }
+    for (let step = 14; step >= 1; step -= 1) {
+      click('Previous candle');
+      expect([comparisonText(), comparison().body]).toEqual(seen[step - 1]);
+    }
+    act(() => root.unmount());
+    mount();
+    expect([comparisonText(), comparison().body]).toEqual(seen[0]);
+  });
 });
