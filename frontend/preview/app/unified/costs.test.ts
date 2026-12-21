@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { cents } from '../evaluation/account';
 import { runs, type Evidence, type Run, type RunKey } from './cases';
 import { compareCosts, comparisonName, comparisonReport, serializeComparison } from './costs';
 import { comparisonSources, pineSource, sources } from './identity';
@@ -16,6 +17,16 @@ const keys = Object.keys(runs) as RunKey[];
 const everyCandle = keys.flatMap(key => runs[key].candles.map((_, index) => [key, index + 1] as const));
 
 type Figures = ReturnType<typeof at>['baseline'];
+
+const complete = { breachHistory: 'no gap recorded', firstGap: null, firstRefusal: null };
+const gap = (at: string, reason: string) => ({ breachHistory: 'unknown', firstGap: { at, reason }, firstRefusal: null });
+
+/** Run A with the commission of one record, or the mark's exit estimate, replaced. */
+const stated = (kind: 'entry' | 'mark' | 'exit', value: number | null): Run => ({
+  ...runs.a,
+  events: runs.a.events.map((event): Evidence => event.kind !== kind ? event
+    : event.kind === 'mark' ? { ...event, exitCost: value } : { ...event, commission: value } as Evidence),
+});
 
 const flat: Figures = {
   startingBalanceCents: 5_000_000, balanceCents: 5_000_000, equityCents: 5_000_000, floatingPnlCents: 0,
@@ -91,7 +102,8 @@ describe('rejected signals and refused claims', () => {
     const { baseline, adverse, difference, completeness } = last(runs[key]);
     expect([baseline.dailyHeadroomCents, adverse.dailyHeadroomCents, difference.dailyHeadroomCents])
       .toEqual([null, null, null]);
-    expect(completeness.firstRefusal).not.toBeNull();
+    expect(completeness.baseline.firstRefusal).not.toBeNull();
+    expect(completeness.adverse.firstRefusal).toEqual(completeness.baseline.firstRefusal);
   });
 
   it('adds nothing for the rejected signal that precedes the accepted one', () => {
@@ -128,12 +140,6 @@ describe('missing or unusable evidence', () => {
     expect([baseline.grossLossCents, adverse.grossLossCents]).toEqual([1_500, 1_500]);
   });
 
-  const stated = (kind: 'entry' | 'mark' | 'exit', value: number | null): Run => ({
-    ...runs.a,
-    events: runs.a.events.map((event): Evidence => event.kind !== kind ? event
-      : event.kind === 'mark' ? { ...event, exitCost: value } : { ...event, commission: value } as Evidence),
-  });
-
   // Raising an unusable value must not turn it into a usable one: -$2.50 is not $0.00.
   it.each([null, -250, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])('never repairs a commission of %s', value => {
     for (const kind of ['entry', 'exit'] as const) {
@@ -154,6 +160,70 @@ describe('missing or unusable evidence', () => {
   });
 });
 
+// The ledger takes whole cents up to an eighth of the safe integer range. A
+// commission that is usable as authored can leave that range once raised.
+describe('commissions at the edge of the ledger range', () => {
+  const largest = 1_125_899_906_842_623;
+  const fills = [
+    ['entry', 0, '2025-01-15T09:05:01.000Z', 'Entry fill evidence incomplete'],
+    ['exit', 1, '2025-01-15T09:12:00.000Z', 'Exit fill evidence incomplete'],
+  ] as const;
+
+  it('starts from the range the ledger enforces', () => {
+    expect([cents(largest, true), cents(largest + 1, true)]).toEqual([largest, null]);
+  });
+
+  it.each(fills)('keeps both sides complete when the raised %s commission just fits', (kind, index) => {
+    const report = last(stated(kind, largest - 250));
+    expect(report.fills[index].commissionCents).toEqual({ baseline: largest - 250, adverse: largest });
+    expect(report.adverse.commissionsCents).toBe(largest + 250);
+    expect(report.completeness).toEqual({ baseline: complete, adverse: complete });
+  });
+
+  it.each(fills.flatMap(fill => [largest - 249, largest].map(value => [...fill, value] as const)))(
+    'makes only the adverse side incomplete for an %s commission that leaves the range (%#)',
+    (kind, index, at, reason, value) => {
+      const report = last(stated(kind, value));
+      expect(report.fills[index].commissionCents).toEqual({ baseline: value, adverse: null });
+      expect(report.baseline.commissionsCents).toBe(value + 250);
+      for (const side of [report.adverse, report.difference]) {
+        expect([side.balanceCents, side.equityCents, side.commissionsCents, side.realizedLossCents,
+          side.dailyHeadroomCents, side.overallHeadroomCents]).toEqual([null, null, null, null, null, null]);
+      }
+      expect(report.completeness).toEqual({ baseline: complete, adverse: gap(at, reason) });
+    },
+  );
+
+  it.each([largest - 249, largest])('records the adverse gap left by an exit estimate of %i', value => {
+    const run = stated('mark', value);
+    const held = at(run, 14);
+    expect([held.baseline.outstandingCommissionCents, held.baseline.equityCents]).toEqual([value, 4_999_250 - value]);
+    expect([held.adverse.outstandingCommissionCents, held.adverse.equityCents, held.difference.equityCents])
+      .toEqual([null, null, null]);
+    const missed = gap('2025-01-15T09:10:00.000Z', 'Exit cost evidence incomplete');
+    expect(held.completeness).toEqual({ baseline: complete, adverse: missed });
+    // The exit replaces the estimate, so every figure returns. The adverse history stays incomplete.
+    const report = at(run, 15);
+    expect(report.adverse).toEqual(closedAdverse);
+    expect(report.completeness).toEqual({ baseline: complete, adverse: missed });
+  });
+
+  it.each(['entry', 'exit'] as const)('leaves both sides incomplete for an %s commission already out of range', kind => {
+    const report = last(stated(kind, largest + 1));
+    expect([report.baseline.commissionsCents, report.adverse.commissionsCents]).toEqual([null, null]);
+    expect(report.completeness.baseline.breachHistory).toBe('unknown');
+    expect(report.completeness.adverse).toEqual(report.completeness.baseline);
+  });
+});
+
+describe('completeness of authored runs', () => {
+  it('records each side of a complete and an incomplete run', () => {
+    expect(last(runs.a).completeness).toEqual({ baseline: complete, adverse: complete });
+    const missing = gap('2025-01-15T09:12:00.000Z', 'Exit fill evidence incomplete');
+    expect(last(runs.e).completeness).toEqual({ baseline: missing, adverse: missing });
+  });
+});
+
 describe('invariants at every candle of every run', () => {
   it.each(everyCandle)('run %s candle %i changes commissions only', (key, candle) => {
     const { baseline, adverse } = compareCosts(runs[key], candle);
@@ -168,6 +238,7 @@ describe('invariants at every candle of every run', () => {
       .toEqual([left.entry?.price, left.entry?.units, left.exit?.price, left.exit?.units]);
 
     const report = at(runs[key], candle);
+    expect(report.completeness.adverse).toEqual(report.completeness.baseline);
     for (const name of Object.keys(report.baseline) as (keyof Figures)[]) {
       expect(report.adverse[name] === null, name).toBe(report.baseline[name] === null);
     }
