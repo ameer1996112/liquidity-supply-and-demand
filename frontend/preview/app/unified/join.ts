@@ -89,6 +89,7 @@ function evidenceIssue(
   const { bid, ask } = quote;
   // The bid ties the quote to its candle, and NaN or a fraction would pass the range check.
   if (bid !== null && ledgerPrice(bid) === null) return 'Quote bid is not a valid price';
+  if (ask !== null && ledgerPrice(ask) === null) return 'Quote ask is not a valid price';
   if (bid !== null && (bid < candle.low || bid > candle.high || (quote.at === closeOf(candle) && bid !== candle.close))) {
     return 'Quote conflicts with its candle';
   }

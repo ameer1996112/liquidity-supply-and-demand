@@ -32,7 +32,10 @@ jobs:
         github.event.pull_request.base.sha == 'd628e78b3096eda67326431a83c3a81901bb647a') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S8-synthetic-short' &&
-        github.event.pull_request.base.sha == 'bf97f35f96cc995f5bec30d482ad373b6348bec4'))
+        github.event.pull_request.base.sha == 'bf97f35f96cc995f5bec30d482ad373b6348bec4') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S8-ask-and-long-size' &&
+        github.event.pull_request.base.sha == '68ab970b967eb484d001f6310e08c6c5d1d9ca6f'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

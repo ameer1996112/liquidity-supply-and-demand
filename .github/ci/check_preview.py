@@ -39,9 +39,9 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/evaluation/cases.test.ts") >= 24
             assert paths.count("preview/app/evaluation/dashboard.test.tsx") >= 4
             assert paths.count("preview/app/evaluation/comparison.test.ts") >= 19
-            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 59
+            assert paths.count("preview/app/lifecycle/replay.test.ts") >= 83
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
-            assert paths.count("preview/app/unified/join.test.ts") >= 81
+            assert paths.count("preview/app/unified/join.test.ts") >= 169
             assert paths.count("preview/app/unified/dashboard.test.tsx") >= 26
             assert paths.count("preview/app/unified/report.test.ts") >= 70
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
@@ -537,7 +537,7 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
                 # Selected from the previous run's latest candle.
                 await selector.select_option(name)
                 await at_start(f"selecting {name}")
-            await expect(panel.locator(".lifecycle-run code")).to_have_text(f"synthetic-eurusd-replay.v1.{name}")
+            await expect(panel.locator(".lifecycle-run code")).to_have_text(f"synthetic-eurusd-replay.v{2 if name == 'f' else 1}.{name}")
             await press("Latest candle")
             await expect(candles).to_have_count(count)
             await expect(account("Equity")).to_have_text(equity)
@@ -547,6 +547,8 @@ async def check_replay(page: Page, output: Path, device: str) -> None:
                 await expect(decision("Hypothetical entry")).to_have_text("No fill")
                 await expect(panel.get_by_role("region", name="Entry fill")).to_contain_text("No entry fill recorded.")
                 await expect(fact("Position", "State")).to_have_text("No position")
+            if name == "f":
+                await expect(panel).to_contain_text("legacy fixture, which predates short execution")
             if name == "h":
                 await expect(panel.locator("h3[data-state]")).to_have_attribute("data-state", "geometry")
                 await expect(panel.locator("[data-level]")).to_have_count(0)
