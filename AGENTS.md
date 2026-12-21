@@ -1,49 +1,18 @@
-# AGENTS.md — Agent Entry Point
+# Agent entry point
 
-## ⛔ STOP — Read This Before Any File
+## Before tools or files
 
-Before touching **any** file or tool, you MUST state out loud:
+State the MODULE_MAP module, the names of 1–3 files to read and the expected evidence in each. If unsure, read only `.planning/codebase/MODULE_MAP.md` first and then state the plan. No exploratory file dumps, full-repo scans, root `find`, `ls` or `grep -r`.
 
-1. **Which module** from MODULE_MAP covers this task
-2. **Which 1-3 files** you will read (by name)
-3. **What you expect to find** in each
+Required tools within scope: `Read` with limit and offset (never over 200 lines blind), `Glob` by name, `Grep` with `files_with_matches` before `content`, `Agent` with subagent type `Explore` for unfamiliar areas, context7 `resolve-library-id` then `get-library-docs` for library docs. Respect the active task’s permissions.
 
-If you cannot answer all three → read `.planning/codebase/MODULE_MAP.md` first. Nothing else.
+Open only relevant `.planning/codebase/` guides. Use MODULE_MAP.md for paths, ARCHITECTURE.md for flows, CONVENTIONS.md for rules, CONCERNS.md for bugs, INTEGRATIONS.md for config references, STACK.md for dependencies and TESTING.md for tests.
 
-**Never do this:**
-- `find .` or `ls` from root
-- Read more than 3 files before stating a plan
-- Open files "just to understand the codebase"
+## Work by task
 
----
-
-## 🔧 Mandatory Tools
-
-| Task | Tool to use |
-|------|-------------|
-| Read a file | `Read` — use `limit` + `offset` for large files (never read >200 lines blind) |
-| Find files by name/pattern | `Glob` — faster than Bash find |
-| Search code content | `Grep` — use `output_mode: files_with_matches` first, then `content` |
-| Explore unfamiliar area | `Agent` with subagent_type `Explore` |
-| Library/framework docs | context7 `resolve-library-id` + `get-library-docs` |
-
----
-
-## 🗺️ Where to Start
-
-| I need to… | Read this first |
-|------------|----------------|
-| Find which files to touch | `.planning/codebase/MODULE_MAP.md` |
-| Understand data flow | `.planning/codebase/ARCHITECTURE.md` |
-| Know coding rules | `.planning/codebase/CONVENTIONS.md` |
-| See known bugs / TODOs | `.planning/codebase/CONCERNS.md` |
-| Find env vars / API keys | `.planning/codebase/INTEGRATIONS.md` |
-| Check dependencies | `.planning/codebase/STACK.md` |
-| Write tests | `.planning/codebase/TESTING.md` |
-
-**Read these only if relevant to your task. Never read all of them upfront.**
-
----
+- Check current branch, PR and ownership before work. Reuse an existing task and its acceptance criteria. A status check needs only current evidence. No optional skill by default.
+- For a defect reproduce one failing case. Load targeted diagnosis only if unclear. For an approved change test the smallest observable behavior and one counterexample. Consult TDD guidance on demand. Avoid full planning or product research per fix.
+- Check required jobs against the current revision. A skipped, missing or stale job stays unverified. Report local checks separately. Recheck each new head. Read the relevant failure excerpt first. Hand off the revision, evidence, blocker and next action in the existing task. This grants no new permissions.
 
 ## 🎫 Jira Auto-Ticket (MANDATORY)
 
@@ -78,22 +47,9 @@ curl -s -X POST "http://localhost:8000/api/tickets/$TICKET_ID/ai-update" \
 
 ---
 
-## Stack (quick reference)
+## Stack and local commands
 
-- **API**: FastAPI port 8000 — receives TradingView webhooks → Redis queue
-- **Worker**: Python — consumes Redis, runs AI/ML guardrails, executes via MetaApi
-- **Frontend**: Next.js port 3000 — Supabase realtime dashboard
-
----
-
-## Environment
-
-- Venv: `./venv` — `source ./venv/bin/activate`
-- Config: `get_settings()` with `@lru_cache` — restart backend after `.env` changes
-- `PYTHONPATH=.` required outside `start.sh`
-- Redis must be running: `redis-server --daemonize yes`
-
----
+FastAPI webhooks → Redis queue → Python worker (guardrails, MetaApi). Next.js dashboard uses Supabase realtime. For authorized local runs only: run `source ./venv/bin/activate`, set `PYTHONPATH=.` outside `start.sh`, and start Redis with `redis-server --daemonize yes`. Restart the backend after environment changes (`get_settings()` is cached).
 
 ## Run
 ```bash
@@ -127,13 +83,5 @@ cd frontend && npm run build
 - **Check `settings.paper_trading`** before any trade execution code
 - **Branch format**: `feature/DEV-XX-description`
 - **Commit format**: `DEV-XX: description`
-
----
-
-## ⛔ Anti-Patterns (Do NOT Do These)
-
-- **No blind `find .` or `grep -r` from root** — use MODULE_MAP to locate files
-- **No reading >3 files before stating a plan** — plan first, read targeted
-- **No changes to `src/logic.py` or `src/worker.py` trading paths** unless explicitly asked
-- **No full-repo scans** — always scope to a module from MODULE_MAP
-- **No creating new top-level directories** without explicit approval
+- No changes to trading paths in `src/logic.py` or `src/worker.py` unless explicitly requested.
+- No new top-level directories without explicit approval.
