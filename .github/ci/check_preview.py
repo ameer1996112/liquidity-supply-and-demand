@@ -42,8 +42,9 @@ def check_reports(output: Path) -> None:
             assert paths.count("preview/app/lifecycle/replay.test.ts") >= 83
             assert paths.count("preview/app/lifecycle/dashboard.test.tsx") >= 8
             assert paths.count("preview/app/unified/join.test.ts") >= 169
-            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 26
+            assert paths.count("preview/app/unified/dashboard.test.tsx") >= 30
             assert paths.count("preview/app/unified/report.test.ts") >= 70
+            assert paths.count("preview/app/unified/costs.test.ts") >= 313
         print(f"- {name} passed {len(cases)} focused cases with no skips.")
 
 
@@ -753,6 +754,146 @@ async def check_download(page: Page, output: Path, device: str) -> None:
     print(f"- {device} downloaded ten replay reports, byte-identical across reload and viewport.")
 
 
+async def check_comparison(page: Page, output: Path, device: str) -> None:
+    panel = page.get_by_role("region", name="Strategy replay")
+    comparison = panel.get_by_role("region", name="Controlled cost comparison")
+    link = comparison.get_by_role("link", name="Download comparison (JSON)")
+    root = Path(__file__).resolve().parents[2]
+    missing = "Unavailable"
+
+    async def press(name: str) -> None:
+        await panel.get_by_role("button", name=name, exact=True).click()
+
+    async def shown(label: str, *values: str) -> None:
+        row = comparison.get_by_role("row").filter(has=page.get_by_role("rowheader", name=label, exact=True))
+        await expect(row.get_by_role("cell")).to_have_text(list(values))
+
+    async def go(run: str, candle: int, latest: int) -> None:
+        await panel.get_by_role("combobox", name="Run").select_option(run)
+        await press("Latest candle")
+        for _ in range(latest - candle):
+            await press("Previous candle")
+        await expect(panel.locator("[data-candle]")).to_have_count(candle)
+
+    async def contained(where: str) -> None:
+        over = await page.evaluate("""() => [document.documentElement, document.querySelector('main'),
+            ...document.querySelectorAll('.eval-comparison, .eval-comparison table, .eval-comparison :is(th, td), '
+                + '.unified-comparison-download a')]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent)""")
+        assert not over, (device, where, over)
+        # A value that wraps has no overflow, so also require one line for each.
+        wrapped = await comparison.locator("tbody td").evaluate_all("""cells => cells.filter(cell => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1;
+        }).map(cell => cell.textContent)""")
+        assert not wrapped, (device, where, wrapped)
+
+    async def capture(name: str) -> None:
+        await page.evaluate("document.fonts.ready")
+        if device == "desktop":
+            await comparison.screenshot(path=output / f"{device}-comparison-{name}.png", animations="disabled")
+            return
+        # The panel is taller than the phone and the page chrome is fixed, so shoot the page twice.
+        for part, block, target in (("top", "start", comparison), ("end", "end", link)):
+            await target.evaluate("(el, block) => el.scrollIntoView({block})", block)
+            await page.screenshot(path=output / f"{device}-comparison-{name}-{part}.png", animations="disabled")
+
+    async def fetch(run: str, candle: int, latest: int) -> dict:
+        await go(run, candle, latest)
+        async with page.expect_download() as pending:
+            await link.click()
+        download = await pending.value
+        assert download.suggested_filename == f"synthetic-eurusd-replay.v1.{run}-candle-{candle}-cost-comparison.json"
+        target = output / f"comparison-{run}{candle}.json"
+        body = (await download.path()).read_bytes()
+        if target.exists():
+            assert target.read_bytes() == body, (device, run, candle, "comparison changed")
+        target.write_bytes(body)
+        report = json.loads(body)
+        identity = report["identity"]
+        for name, digest in {**identity["producer"], **identity["reconstruction"], **identity["fixture"]["files"]}.items():
+            assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+        return report
+
+    for load in range(2):
+        response = await page.reload()
+        assert response and response.status == 200
+        await page.get_by_role("button", name="Strategy replay", exact=True).click()
+        for run in ("a", "i"):
+            await go(run, 15, 15)
+            for label, base, adverse, difference in (
+                ("Starting balance", "$50,000.00", "$50,000.00", "$0.00"),
+                ("Planned loss", "$15.00", "$15.00", "$0.00"),
+                ("Gross loss", "$15.00", "$15.00", "$0.00"),
+                ("Total commissions", "$5.00", "$10.00", "+$5.00"),
+                ("Realized loss", "$20.00", "$25.00", "+$5.00"),
+                ("Loss beyond plan", "$5.00", "$10.00", "+$5.00"),
+                ("Equity", "$49,980.00", "$49,975.00", "\u2212$5.00"),
+                ("Daily headroom", "+$980.00", "+$975.00", "\u2212$5.00"),
+                ("Overall headroom", "+$1,980.00", "+$1,975.00", "\u2212$5.00"),
+            ):
+                await shown(label, base, adverse, difference)
+            await contained(f"{run} closed")
+            if not load:
+                await capture(f"{run}-closed")
+            await press("Previous candle")
+            floating, equity, adverse_equity = (
+                ("\u2212$5.00", "$49,990.00", "$49,985.00") if run == "a" else ("+$10.00", "$50,005.00", "$50,000.00"))
+            await shown("Floating P&L", floating, floating, "$0.00")
+            await shown("Equity", equity, adverse_equity, "\u2212$5.00")
+            await shown("Exit commission still due", "$2.50", "$5.00", "+$2.50")
+            await shown("Realized loss", missing, missing, missing)
+            await contained(f"{run} open")
+            if not load:
+                await capture(f"{run}-open")
+        for run in ("b", "f", "g", "h"):
+            await go(run, *((6, 6) if run == "b" else (13, 13) if run in "fh" else (14, 14)))
+            await shown("Total commissions", "$0.00", "$0.00", "$0.00")
+            await shown("Balance", "$50,000.00", "$50,000.00", "$0.00")
+        await go("e", 15, 15)
+        for label in ("Equity", "Total commissions", "Realized loss", "Daily headroom", "Overall headroom"):
+            await shown(label, missing, missing, missing)
+        await contained("e")
+        if not load:
+            await capture("e-unavailable")
+        # Forward through every candle of both trades, then back to the same text and bytes.
+        for run in ("a", "i"):
+            await go(run, 1, 15)
+            seen = []
+            for candle in range(1, 16):
+                if candle > 1:
+                    await press("Next candle")
+                seen.append((await comparison.inner_text(), await link.get_attribute("href")))
+                if candle < 15:
+                    assert "49,975" not in seen[-1][0], (device, run, candle)
+                await contained(f"{run} candle {candle}")
+            for candle in range(14, 0, -1):
+                await press("Previous candle")
+                assert (await comparison.inner_text(), await link.get_attribute("href")) == seen[candle - 1], (
+                    device, run, candle, "rewind changed the comparison")
+        a14 = await fetch("a", 14, 15)
+        a15 = await fetch("a", 15, 15)
+        e15 = await fetch("e", 15, 15)
+        i14 = await fetch("i", 14, 15)
+        i15 = await fetch("i", 15, 15)
+        assert [a14["adverse"]["equityCents"], i14["adverse"]["equityCents"]] == [4_998_500, 5_000_000]
+        for report in (a15, i15):
+            assert [report["baseline"]["equityCents"], report["adverse"]["equityCents"]] == [4_998_000, 4_997_500]
+            assert report["difference"]["commissionsCents"] == 500 and report["difference"]["plannedLossCents"] == 0
+        assert e15["adverse"]["equityCents"] is None and e15["difference"]["equityCents"] is None
+        # Each side states its own completeness.
+        clean = {"breachHistory": "no gap recorded", "firstGap": None, "firstRefusal": None}
+        for report in (a14, a15, i14, i15):
+            assert report["completeness"] == {"baseline": clean, "adverse": clean}
+        missing_exit = {"at": "2025-01-15T09:12:00.000Z", "reason": "Exit fill evidence incomplete"}
+        unknown = {"breachHistory": "unknown", "firstGap": missing_exit, "firstRefusal": None}
+        assert e15["completeness"] == {"baseline": unknown, "adverse": unknown}
+    box = await link.bounding_box()
+    assert box and box["height"] >= 44 and box["x"] + box["width"] <= page.viewport_size["width"], (device, box)
+    print(f"- {device} passed the cost comparison: runs A and I, rejected and missing evidence, rewind and reload.")
+
+
 async def check_viewport(browser: Browser, output: Path, device: str, width: int, height: int) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": height}, is_mobile=device == "mobile",
@@ -787,6 +928,7 @@ async def check_viewport(browser: Browser, output: Path, device: str, width: int
     await check_lifecycle(page, output, device)
     await check_replay(page, output, device)
     await check_download(page, output, device)
+    await check_comparison(page, output, device)
     assert not violations, violations
     await context.close()
     print(

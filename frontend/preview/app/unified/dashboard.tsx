@@ -7,6 +7,8 @@ import { price } from '../v3/cases';
 import { ZoneChart, type Level } from '../v3/chart';
 import { explain } from '../v3/inspector';
 import { runs, type RunKey } from './cases';
+import { CostPanel } from './cost-panel';
+import { compareCosts } from './costs';
 import { replayRun, type JournalRow, type Snapshot } from './join';
 import { reportName, serialize } from './report';
 
@@ -178,6 +180,7 @@ export function StrategyReplay() {
         <LossCard title='Daily loss' loss={account.daily} incomplete={!!account.firstGap} />
         <LossCard title='Overall loss' loss={account.overall} incomplete={!!account.firstGap} />
       </div>
+      <CostPanel comparison={compareCosts(runs[key], count)} />
       <h2 className='panel-label'>Hypothetical execution evidence · not broker fills</h2>
       <Evidence frame={account} />
       <Completeness frame={account} />
