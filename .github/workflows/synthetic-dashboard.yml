@@ -35,7 +35,10 @@ jobs:
         github.event.pull_request.base.sha == 'bf97f35f96cc995f5bec30d482ad373b6348bec4') ||
        (github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S8-ask-and-long-size' &&
-        github.event.pull_request.base.sha == '68ab970b967eb484d001f6310e08c6c5d1d9ca6f'))
+        github.event.pull_request.base.sha == '68ab970b967eb484d001f6310e08c6c5d1d9ca6f') ||
+       (github.event.pull_request.draft &&
+        github.head_ref == 'feature/DEV-S9-controlled-cost-comparison' &&
+        github.event.pull_request.base.sha == '0205e20bc96a051e9110a03e4c85efba9f537040'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -106,5 +109,10 @@ jobs:
             ${{ runner.temp }}/dashboard/report-i13.json
             ${{ runner.temp }}/dashboard/report-i14.json
             ${{ runner.temp }}/dashboard/report-i15.json
+            ${{ runner.temp }}/dashboard/comparison-a14.json
+            ${{ runner.temp }}/dashboard/comparison-a15.json
+            ${{ runner.temp }}/dashboard/comparison-e15.json
+            ${{ runner.temp }}/dashboard/comparison-i14.json
+            ${{ runner.temp }}/dashboard/comparison-i15.json
           if-no-files-found: error
           retention-days: 7
