@@ -32,6 +32,8 @@ cd frontend
 ./node_modules/.bin/tsc --project preview/tsconfig.json --noEmit --incremental false
 echo 'Both TypeScript checks passed.'
 npm run build
+# Every preview test, including ones added after the list above was written.
+./node_modules/.bin/vitest run preview/app
 
 # Exercise the same build and loopback-only startup command used locally.
 sh preview/run.sh --port 3100 &

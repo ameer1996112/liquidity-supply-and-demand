@@ -14,6 +14,7 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.number == 101 ||
+       (github.event.pull_request.draft && startsWith(github.head_ref, 't3/')) ||
        (github.event.number == 102 && github.event.pull_request.draft &&
         github.head_ref == 'feature/DEV-S2-v3-zone-inspection') ||
        (github.event.number == 103 && github.event.pull_request.draft &&
