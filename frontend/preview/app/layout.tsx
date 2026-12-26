@@ -14,6 +14,7 @@ import './v3/inspector.css';
 import './evaluation/evaluation.css';
 import './lifecycle/lifecycle.css';
 import './unified/unified.css';
+import './challenge/challenge.css';
 
 export const metadata: Metadata = {
   title: 'TradeOps | Synthetic Dashboard',
