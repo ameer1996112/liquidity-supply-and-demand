@@ -1,0 +1,19 @@
+/* Additions to the shared evaluation styles. */
+.challenge-days .to-panel-header { flex-wrap: wrap; gap: 0.25rem 0.75rem; padding-block: 0.75rem; }
+.challenge-days table { width: 100%; font-size: 0.75rem; }
+.challenge-days :is(th, td) { padding: 0.625rem 0.75rem; text-align: right; font-weight: 400; vertical-align: top; }
+.challenge-days thead th { background: var(--to-bg); font-size: 0.6875rem; text-transform: uppercase; }
+.challenge-days tbody tr { border-top: 1px solid var(--to-border); }
+.challenge-days tr > :is(:first-child, :last-child) { text-align: left; }
+.challenge-days td:last-child :is(strong, span) { display: block; }
+.challenge-days td:last-child strong { color: var(--state, var(--to-text-primary)); font-family: var(--font-body); }
+.challenge-days td:last-child span { color: var(--to-text-secondary); }
+
+@container (width < 48rem) {
+  .challenge-days :is(table, tbody, th, td) { display: block; }
+  .challenge-days thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .challenge-days tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; padding: 0.75rem; }
+  .challenge-days tbody :is(th, td) { padding: 0; text-align: left; }
+  .challenge-days tbody :is(th, td:last-child) { grid-column: 1 / -1; }
+  .challenge-days td[data-label]::before { content: attr(data-label); display: block; color: var(--to-text-secondary); font-family: var(--font-body); }
+}
